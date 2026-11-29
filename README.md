@@ -19,7 +19,7 @@ The public [Art gallery](https://harshitmuhal.github.io/art/) at `/art/` display
 - **Performance Optimized**: Fast loading with optimized assets and lazy loading
 - **SEO Friendly**: Proper meta tags and semantic HTML structure
 - **Accessibility**: Labeled notes controls and keyboard-operable checklist items
-- **Notes workspace**: An Obsidian-inspired file explorer and a single editor for text, headings, bullet lists, and checkable to-dos
+- **Notes workspace**: An Obsidian-inspired file explorer and a single editor with a compact icon formatting bar for text, headings, bullet/numbered lists, and checkable to-dos
 - **Private cloud sync**: Supabase email or Google sign-in, per-account data access, autosave, and conflict detection
 - **Light and dark themes**: Light by default, with a browser-saved theme toggle and a full-width editor
 
@@ -87,7 +87,9 @@ Select or create a note in the file explorer. The **Folder** dropdown moves that
 
 Use **Tab / Shift+Tab** to nest or unnest list and checklist items, or use the **Indent / Outdent** toolbar buttons on mobile. Nesting is saved with your notes; checking a parent does not change its subtasks.
 
-Select text and use the chain-link button to add a web URL. Use it inside an existing link to edit the URL, or leave the URL blank to remove it. Ctrl/Cmd-click to open links on desktop, or tap them on touch devices. Links support `http://` and `https://` and sync with your notes.
+Select text and use the chain-link button to add a web URL in a themed dialog. Use it inside an existing link to edit the URL or select **Remove link**. Ctrl/Cmd-click to open links on desktop, or tap them on touch devices. Links support `http://` and `https://` and sync with your notes.
+
+The Notes UI uses consistent Folder labels, themed destructive-action confirmations, clear no-results feedback, optional explorer previews with modified dates, and larger touch targets. The header labels the current note; the preview toggle is tab-local and off by default.
 
 **Continue with Google** requests account selection on each new Google sign-in. Sign out first to switch the site's account. Email sign-in remains available. Notes belong to your Supabase account, not to the browser's theme setting. The page and its source files are public; database policies protect each account's private note content.
 

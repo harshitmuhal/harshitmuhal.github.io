@@ -156,7 +156,7 @@ test("nested list content accepts Quill indent levels and rejects invalid levels
   }
 });
 
-test("headings, hyperlinks and nested checklists survive a cloud save and reload", async () => {
+test("headings, hyperlinks and nested bullet, numbered and checkbox lists survive a cloud save and reload", async () => {
   let row = null;
   const client = {
     from() {
@@ -186,6 +186,10 @@ test("headings, hyperlinks and nested checklists survive a cloud save and reload
     "# Today\n- [x] Ship it\n\n## Tomorrow\n- [ ] Next step"
   );
   content.ops.push(
+    { insert: "First numbered item" },
+    { insert: "\n", attributes: { list: "ordered" } },
+    { insert: "Nested numbered item" },
+    { insert: "\n", attributes: { list: "ordered", indent: 1 } },
     { insert: "Nested bullet" },
     { insert: "\n", attributes: { list: "bullet", indent: 1 } },
     { insert: "Nested task" },

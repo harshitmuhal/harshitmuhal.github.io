@@ -58,6 +58,30 @@
           d="m10 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"
         />
       </symbol>
+      <symbol id="icon-bullets" viewBox="0 0 24 24">
+        <path d="M9 6h12M9 12h12M9 18h12" />
+        <circle cx="4" cy="6" r="1" />
+        <circle cx="4" cy="12" r="1" />
+        <circle cx="4" cy="18" r="1" />
+      </symbol>
+      <symbol id="icon-numbered" viewBox="0 0 24 24">
+        <path
+          d="M10 6h11M10 12h11M10 18h11M3 3h1v5M3 11c0-2 3-2 3 0 0 1-3 3-3 4h3M3 18h3l-2 2c3 0 3 3-1 3"
+        />
+      </symbol>
+      <symbol id="icon-checklist" viewBox="0 0 24 24">
+        <path d="M11 6h10M11 12h10M11 18h10M3 5l2 2 3-4M3 11l2 2 3-4" />
+        <rect x="3" y="16" width="5" height="5" rx="1" />
+      </symbol>
+      <symbol id="icon-indent" viewBox="0 0 24 24">
+        <path d="M3 4h18M11 9h10M11 15h10M3 20h18m0-12 4 4-4 4" />
+      </symbol>
+      <symbol id="icon-outdent" viewBox="0 0 24 24">
+        <path d="M3 4h18M11 9h10M11 15h10M3 20h18M7 8l-4 4 4 4" />
+      </symbol>
+      <symbol id="icon-clear-format" viewBox="0 0 24 24">
+        <path d="M3 4h14M10 4l-3 15m5-3 5-6 5 4-5 6h-3Zm5 4h5" />
+      </symbol>
       <symbol id="icon-folder-plus" viewBox="0 0 24 24">
         <path
           d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM12 10v7m-3-3.5h6"
@@ -189,7 +213,7 @@
             <button
               id="add-category"
               class="icon-button"
-              aria-label="Add category"
+              aria-label="New folder"
               title="New folder"
             >
               <svg class="icon" aria-hidden="true">
@@ -208,15 +232,27 @@
         <div class="section-heading">
           <span>Folders</span>
         </div>
-        <nav id="categories" aria-label="Categories"></nav>
+        <nav id="categories" aria-label="Folders"></nav>
         <section class="notes-panel" aria-label="Notes">
           <div class="panel-heading">
             <h2 id="category-title">All notes</h2>
             <span id="note-count" class="count">0</span>
             <button
+              id="toggle-previews"
+              class="icon-button"
+              type="button"
+              aria-label="Show note previews"
+              aria-pressed="false"
+              title="Show note previews"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-panel" />
+              </svg>
+            </button>
+            <button
               id="delete-category"
               class="icon-button danger"
-              aria-label="Delete category"
+              aria-label="Delete folder"
               title="Delete folder"
               hidden
             >
@@ -226,7 +262,9 @@
             </button>
           </div>
           <div id="note-list" class="note-list"></div>
-          <p id="empty-notes" class="empty-notes">No notes here yet.</p>
+          <p id="empty-notes" class="empty-notes" role="status">
+            No notes here yet.
+          </p>
         </section>
         <div class="sidebar-bottom">
           <div class="vault-heading">
@@ -245,9 +283,10 @@
       </aside>
       <main class="main">
         <header class="topbar">
-          <div class="note-tab">
+          <div class="note-tab" aria-label="Current note" title="Current note">
+            <span class="current-note-label">Note</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-file" /></svg
-            ><span id="note-tab-title">New tab</span>
+            ><span id="note-tab-title">No note open</span>
           </div>
           <button
             id="quick-new-note"
@@ -267,7 +306,7 @@
         <div class="pane-navigation">
           <svg class="icon" aria-hidden="true"><use href="#icon-folder" /></svg
           ><span id="breadcrumb">All notes</span><span class="slash">/</span
-          ><span id="path-note">New tab</span>
+          ><span id="path-note">No note open</span>
         </div>
         <div
           id="workspace-error"
@@ -365,17 +404,35 @@
                   class="ql-list"
                   value="bullet"
                   aria-label="Bullet list"
+                  title="Bullet list"
                 >
-                  Bullet list
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-bullets" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="ql-list"
+                  value="ordered"
+                  aria-label="Numbered list"
+                  title="Numbered list"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-numbered" />
+                  </svg>
                 </button>
                 <button
                   type="button"
                   class="ql-list"
                   value="check"
                   aria-label="Checklist"
+                  title="Checklist"
                 >
-                  Checklist
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-checklist" />
+                  </svg>
                 </button>
+                <span class="toolbar-divider" aria-hidden="true"></span>
                 <button
                   type="button"
                   class="ql-indent"
@@ -383,7 +440,9 @@
                   aria-label="Decrease indent"
                   title="Outdent (Shift+Tab)"
                 >
-                  &lt;
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-outdent" />
+                  </svg>
                 </button>
                 <button
                   type="button"
@@ -392,14 +451,19 @@
                   aria-label="Increase indent"
                   title="Indent (Tab)"
                 >
-                  &gt;
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-indent" />
+                  </svg>
                 </button>
                 <button
                   type="button"
                   class="ql-clean"
                   aria-label="Clear formatting"
+                  title="Clear formatting"
                 >
-                  Clear
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-clear-format" />
+                  </svg>
                 </button>
               </div>
               <div id="note-body"></div>
@@ -408,9 +472,9 @@
         </div>
       </main>
     </div>
-    <dialog id="category-dialog">
+    <dialog id="category-dialog" aria-labelledby="folder-dialog-title">
       <form id="category-form">
-        <h2>New category</h2>
+        <h2 id="folder-dialog-title">New folder</h2>
         <label for="category-name">Name</label
         ><input
           id="category-name"
@@ -422,7 +486,57 @@
         <div class="dialog-actions">
           <button id="cancel-category" type="button" class="quiet">
             Cancel</button
-          ><button type="submit" class="primary">Create category</button>
+          ><button type="submit" class="primary">Create folder</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="link-dialog"
+      aria-labelledby="link-dialog-title"
+      aria-describedby="link-help"
+    >
+      <form id="link-form">
+        <h2 id="link-dialog-title">Add link</h2>
+        <label for="link-url">Web address</label>
+        <input
+          id="link-url"
+          type="url"
+          placeholder="https://example.com"
+          autocomplete="url"
+          required
+          aria-describedby="link-help link-error"
+        />
+        <p id="link-help" class="dialog-help">
+          Use an http:// or https:// address. Your selected text stays
+          unchanged.
+        </p>
+        <p id="link-error" class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="remove-link" type="button" class="quiet danger" hidden>
+            Remove link
+          </button>
+          <button id="cancel-link" type="button" class="quiet">Cancel</button>
+          <button type="submit" class="primary">Save link</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="confirm-dialog"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-message"
+    >
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message" class="dialog-help"></p>
+        <div class="dialog-actions">
+          <button value="cancel" class="quiet" autofocus>Cancel</button>
+          <button
+            id="confirm-action"
+            value="confirm"
+            class="destructive-button"
+          >
+            Confirm
+          </button>
         </div>
       </form>
     </dialog>

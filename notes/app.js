@@ -16,6 +16,9 @@ let ready = false;
 let loading = false;
 let sessionVersion = 0;
 let richEditor;
+let linkSelection = null;
+let confirmPending = false;
+let showPreviews = false;
 const mobileLayout = window.matchMedia("(max-width: 760px)");
 
 function updateThemeButton() {
@@ -25,6 +28,27 @@ function updateThemeButton() {
     ? "Switch to light theme"
     : "Switch to dark theme";
   $("theme-icon").setAttribute("href", dark ? "#icon-sun" : "#icon-moon");
+}
+
+function confirmAction(title, message, action) {
+  if (confirmPending) return Promise.resolve(false);
+  confirmPending = true;
+  const dialog = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  $("confirm-message").textContent = message;
+  $("confirm-action").textContent = action;
+  dialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => {
+        confirmPending = false;
+        resolve(dialog.returnValue === "confirm");
+      },
+      { once: true }
+    );
+    dialog.showModal();
+  });
 }
 
 updateThemeButton();
@@ -73,6 +97,7 @@ $("quick-new-note").addEventListener("click", () => {
 document.addEventListener("keydown", (event) => {
   if (
     event.key === "Escape" &&
+    !document.querySelector("dialog[open]") &&
     mobileLayout.matches &&
     $("workspace").classList.contains("sidebar-open")
   ) {
@@ -94,7 +119,7 @@ function icon(name) {
 function updateNoteLabel() {
   const item = note();
   const title =
-    item?.title.trim() || (selectedNote ? "Untitled note" : "New tab");
+    item?.title.trim() || (selectedNote ? "Untitled note" : "No note open");
   const folder = store.data.categories.find(
     (category) => category.id === (item?.categoryId || activeCategory)
   );
@@ -220,6 +245,10 @@ function renderNotes() {
   const notes = visibleNotes();
   $("note-count").textContent = notes.length;
   $("empty-notes").hidden = notes.length > 0;
+  $("empty-notes").textContent = $("search").value.trim()
+    ? "No matching notes in this folder. Try another search or choose All notes."
+    : "No notes here yet. Create a note with +.";
+  $("note-list").classList.toggle("show-previews", showPreviews);
   $("note-list").replaceChildren(
     ...notes.map((item) => {
       const button = document.createElement("button");
@@ -227,6 +256,7 @@ function renderNotes() {
         item.id === selectedNote ? " active" : ""
       }`;
       button.setAttribute("aria-pressed", String(item.id === selectedNote));
+      button.title = item.title.trim() || "Untitled note";
       const title = document.createElement("strong");
       title.textContent = item.title.trim() || "Untitled note";
       const preview = document.createElement("small");
@@ -316,29 +346,69 @@ function editLink() {
     return;
   }
   const current = richEditor.getFormat(range).link;
-  const input = window.prompt(
-    "Enter an http:// or https:// URL. Leave blank to remove the link.",
-    typeof current === "string" ? current : "https://"
-  );
-  if (input === null) return;
-  const url = input.trim();
-  if (url && !isSafeLink(url)) {
-    showError(
-      "Enter a valid http:// or https:// URL. Other link types are not supported."
-    );
+  linkSelection = {
+    range,
+    noteId: selectedNote,
+    store,
+    generation: store.generation,
+    content: JSON.stringify(richEditor.getContents().ops),
+  };
+  $("link-dialog-title").textContent = current ? "Edit link" : "Add link";
+  $("link-url").value = typeof current === "string" ? current : "";
+  $("link-url").removeAttribute("aria-invalid");
+  $("link-error").textContent = "";
+  $("remove-link").hidden = !current;
+  $("link-dialog").showModal();
+  $("link-url").focus();
+}
+
+function applyLink(url) {
+  const selection = linkSelection;
+  if (
+    !selection ||
+    !ready ||
+    store !== selection.store ||
+    selectedNote !== selection.noteId ||
+    store.generation !== selection.generation ||
+    JSON.stringify(richEditor.getContents().ops) !== selection.content
+  ) {
+    $("link-error").textContent =
+      "This note changed while the dialog was open. Cancel and select the text again.";
     return;
   }
   richEditor.history.cutoff();
   richEditor.formatText(
-    range.index,
-    range.length,
+    selection.range.index,
+    selection.range.length,
     "link",
     url || false,
     "user"
   );
   richEditor.history.cutoff();
-  richEditor.setSelection(range.index, range.length, "silent");
+  $("link-dialog").close();
+  richEditor.setSelection(
+    selection.range.index,
+    selection.range.length,
+    "silent"
+  );
 }
+
+$("link-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const url = $("link-url").value.trim();
+  if (!isSafeLink(url)) {
+    $("link-error").textContent = "Enter a valid http:// or https:// address.";
+    $("link-url").setAttribute("aria-invalid", "true");
+    $("link-url").focus();
+    return;
+  }
+  applyLink(url);
+});
+$("remove-link").addEventListener("click", () => applyLink(false));
+$("cancel-link").addEventListener("click", () => $("link-dialog").close());
+$("link-dialog").addEventListener("close", () => {
+  linkSelection = null;
+});
 
 function initEditor() {
   if (!window.Quill)
@@ -483,10 +553,12 @@ async function applySession(session) {
   $("search").value = "";
   richEditor.setContents([{ insert: "\n" }], "silent");
   richEditor.history.clear();
-  $("note-tab-title").textContent = "New tab";
-  $("path-note").textContent = "New tab";
+  $("note-tab-title").textContent = "No note open";
+  $("path-note").textContent = "No note open";
   document.title = "Notes | Personal vault";
-  $("category-dialog").close();
+  document
+    .querySelectorAll("dialog[open]")
+    .forEach((dialog) => dialog.close("cancel"));
   $("workspace").hidden = true;
   $("auth-screen").hidden = false;
   if (!session) return;
@@ -594,18 +666,37 @@ $("note-category").addEventListener("change", () => {
   render();
 });
 
-$("delete-note").addEventListener("click", () => {
-  if (!ready || !note() || !confirm("Delete this note? This cannot be undone."))
+$("delete-note").addEventListener("click", async () => {
+  if (!ready || !note()) return;
+  const current = store;
+  const noteId = selectedNote;
+  if (
+    !(await confirmAction(
+      "Delete note?",
+      `Delete “${
+        note().title.trim() || "Untitled note"
+      }”? This cannot be undone.`,
+      "Delete note"
+    )) ||
+    !ready ||
+    store !== current
+  )
     return;
-  store.data.notes = store.data.notes.filter(
-    (item) => item.id !== selectedNote
-  );
+  store.data.notes = store.data.notes.filter((item) => item.id !== noteId);
   selectedNote = visibleNotes()[0]?.id || null;
   changed();
   render();
 });
 
 $("search").addEventListener("input", () => {
+  if (ready) renderNotes();
+});
+$("toggle-previews").addEventListener("click", () => {
+  showPreviews = !showPreviews;
+  $("toggle-previews").setAttribute("aria-pressed", String(showPreviews));
+  const label = showPreviews ? "Hide note previews" : "Show note previews";
+  $("toggle-previews").setAttribute("aria-label", label);
+  $("toggle-previews").title = label;
   if (ready) renderNotes();
 });
 $("add-category").addEventListener("click", () => {
@@ -629,8 +720,7 @@ $("category-form").addEventListener("submit", (event) => {
     ) ||
     name.toLowerCase() === "all notes"
   ) {
-    $("category-error").textContent =
-      "Enter a unique, non-empty category name.";
+    $("category-error").textContent = "Enter a unique, non-empty folder name.";
     return;
   }
   activeCategory = crypto.randomUUID();
@@ -640,17 +730,27 @@ $("category-form").addEventListener("submit", (event) => {
   render();
   $("category-dialog").close();
 });
-$("delete-category").addEventListener("click", () => {
+$("delete-category").addEventListener("click", async () => {
+  if (!ready || ["all", "inbox"].includes(activeCategory)) return;
+  const current = store;
+  const categoryId = activeCategory;
+  const folder = store.data.categories.find(
+    (category) => category.id === categoryId
+  );
   if (
+    !(await confirmAction(
+      "Delete folder?",
+      `Delete “${folder.name}”? Its notes will move to Inbox, not be deleted.`,
+      "Delete folder"
+    )) ||
     !ready ||
-    ["all", "inbox"].includes(activeCategory) ||
-    !confirm("Delete this category? Its notes will move to Inbox.")
+    store !== current
   )
     return;
   for (const item of store.data.notes)
-    if (item.categoryId === activeCategory) item.categoryId = "inbox";
+    if (item.categoryId === categoryId) item.categoryId = "inbox";
   store.data.categories = store.data.categories.filter(
-    (category) => category.id !== activeCategory
+    (category) => category.id !== categoryId
   );
   activeCategory = "inbox";
   changed();
@@ -658,26 +758,36 @@ $("delete-category").addEventListener("click", () => {
 });
 
 $("retry").addEventListener("click", save);
-$("reload").addEventListener("click", () => {
+$("reload").addEventListener("click", async () => {
+  const current = store;
+  const generation = store?.generation;
   if (
     store?.dirty &&
-    !confirm(
-      "Discard this unsaved draft and load the cloud copy? Copy unsaved text somewhere safe first if you want to keep your changes."
-    )
+    !(await confirmAction(
+      "Reload cloud copy?",
+      "This discards your unsaved draft. Copy unsaved text somewhere safe first if you want to keep your changes.",
+      "Discard and reload"
+    ))
   )
     return;
+  if (store !== current || store?.generation !== generation) return;
   clearTimeout(saveTimer);
   loadCloud(true);
 });
 $("sign-out").addEventListener("click", async () => {
   if (store?.pending) await save();
+  const current = store;
+  const generation = store?.generation;
   if (
     store?.dirty &&
-    !confirm(
-      "Your draft is not saved. Sign out and discard it? Copy unsaved text somewhere safe first to keep it."
-    )
+    !(await confirmAction(
+      "Sign out with unsaved changes?",
+      "Your draft is not saved. Copy unsaved text somewhere safe before signing out or it will be discarded.",
+      "Discard and sign out"
+    ))
   )
     return;
+  if (store !== current || store?.generation !== generation) return;
   clearTimeout(saveTimer);
   try {
     const { error } = await client.auth.signOut();
@@ -701,6 +811,7 @@ window.addEventListener("online", () => {
 });
 function isEditing() {
   return (
+    Boolean(document.querySelector("dialog[open]")) ||
     ["note-title", "category-name"].includes(document.activeElement?.id) ||
     $("editor").contains(document.activeElement)
   );
