@@ -1,16 +1,16 @@
-import { VaultStore } from "./vault.js?v=20261201-3";
+import { VaultStore } from "./vault.js?v=20261201-4";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261201-3";
-import { enableReordering } from "./reorder.js?v=20261201-3";
+} from "./organization.js?v=20261201-4";
+import { enableReordering } from "./reorder.js?v=20261201-4";
 import {
   contentFromText,
   contentText,
   isSafeLink,
   migrateLegacyTasks,
-} from "./content.js?v=20261201-3";
+} from "./content.js?v=20261201-4";
 
 const $ = (id) => document.getElementById(id);
 let client;
@@ -912,6 +912,7 @@ function initEditor() {
   richEditor.root.setAttribute("role", "textbox");
   richEditor.root.setAttribute("aria-label", "Note content");
   richEditor.root.setAttribute("aria-multiline", "true");
+  richEditor.root.spellcheck = false;
   richEditor.root.addEventListener("click", (event) => {
     const link = event.target.closest("a");
     if (

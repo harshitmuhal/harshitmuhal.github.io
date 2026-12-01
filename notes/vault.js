@@ -1,4 +1,4 @@
-import { contentValidationError } from "./content.js?v=20261201-3";
+import { contentValidationError } from "./content.js?v=20261201-4";
 
 export function emptyVault() {
   return { categories: [{ id: "inbox", name: "Inbox" }], notes: [], tasks: [] };
