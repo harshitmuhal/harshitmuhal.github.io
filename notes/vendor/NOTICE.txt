@@ -1,0 +1,14 @@
+Pinned browser distributions, copied without modification:
+
+Quill 2.0.3 - BSD-3-Clause
+https://github.com/slab/quill
+https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js
+https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.core.css
+See quill-2.0.3/LICENSE and quill-2.0.3/quill.js.LICENSE.txt.
+
+Supabase JavaScript SDK 2.120.0 - MIT
+https://github.com/supabase/supabase-js
+https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js
+See supabase-js-2.120.0/LICENSE.
+
+The upstream packages own these files. Keep their license notices when updating.

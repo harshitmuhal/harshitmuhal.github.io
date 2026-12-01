@@ -1,16 +1,16 @@
-import { VaultStore } from "./vault.js?v=20261201-4";
+import { VaultStore } from "./vault.js?v=20261201-5";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261201-4";
-import { enableReordering } from "./reorder.js?v=20261201-4";
+} from "./organization.js?v=20261201-5";
+import { enableReordering } from "./reorder.js?v=20261201-5";
 import {
   contentFromText,
   contentText,
   isSafeLink,
   migrateLegacyTasks,
-} from "./content.js?v=20261201-4";
+} from "./content.js?v=20261201-5";
 
 const $ = (id) => document.getElementById(id);
 let client;
