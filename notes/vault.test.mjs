@@ -4,10 +4,12 @@ import { emptyVault, validateVault, VaultStore } from "./vault.js";
 
 function database() {
   const rows = new Map();
+  const reads = [];
   let failure = null;
   let pause = null;
   return {
     rows,
+    reads,
     failNext(message) {
       failure = { message };
     },
@@ -18,9 +20,11 @@ function database() {
       assert.equal(name, "notes_vaults");
       let operation = "read";
       let values;
+      let fields;
       const filters = {};
       const query = {
-        select() {
+        select(value) {
+          fields = value;
           return query;
         },
         eq(key, value) {
@@ -48,8 +52,17 @@ function database() {
           }
           const id = filters.user_id || values?.user_id;
           const row = rows.get(id);
-          if (operation === "read")
-            return { data: row ? structuredClone(row) : null, error: null };
+          if (operation === "read") {
+            reads.push(fields);
+            return {
+              data: row
+                ? fields === "revision"
+                  ? { revision: row.revision }
+                  : structuredClone(row)
+                : null,
+              error: null,
+            };
+          }
           if (operation === "insert" && row)
             return { data: null, error: { code: "23505" } };
           if (
@@ -199,10 +212,94 @@ test("invalid cloud data is rejected without replacing the current draft", async
     body: "",
     updatedAt: "bad-date",
   });
+
   db.rows.set("owner", { data: bad, revision: 1 });
   await assert.rejects(store.load(), /unsupported format/);
   assert.deepEqual(store.data, emptyVault());
   const duplicate = emptyVault();
   duplicate.categories.push({ id: "inbox", name: "Duplicate" });
   assert.throws(() => validateVault(duplicate), /unsupported format/);
+});
+
+test("unsupported rich-text saves identify the attribute and keep the draft and cloud copy intact", async () => {
+  const db = database();
+  const store = new VaultStore(db, "owner");
+  await store.load();
+  store.data.notes.push({
+    id: "note",
+    categoryId: "inbox",
+    title: "Keep me",
+    body: "Draft",
+    updatedAt: new Date().toISOString(),
+    content: {
+      ops: [
+        { insert: "Draft", attributes: { color: "url(unsafe)" } },
+        { insert: "\n" },
+      ],
+    },
+  });
+  store.changed();
+  await assert.rejects(
+    store.save(),
+    /Note 1: Unsupported text attribute or value: "color"/
+  );
+  assert.equal(store.dirty, true);
+  assert.equal(store.data.notes[0].body, "Draft");
+  assert.equal(db.rows.size, 0);
+  store.data.notes[0].content.ops[0].attributes.color = "red";
+  await store.save();
+  const other = new VaultStore(db, "owner");
+  await other.load();
+  assert.equal(other.data.notes[0].content.ops[0].attributes.color, "red");
+});
+
+test("unchanged refreshes fetch only the revision and preserve the current vault", async () => {
+  const db = database();
+  const first = new VaultStore(db, "owner");
+  await first.load();
+  addTask(first);
+  await first.save();
+  const current = first.data;
+  db.reads.length = 0;
+  assert.equal(await first.load({ skipUnchanged: true }), false);
+  assert.equal(first.data, current);
+  assert.deepEqual(db.reads, ["revision"]);
+  const other = new VaultStore(db, "owner");
+  await other.load();
+  addTask(other, "Changed on another device");
+  await other.save();
+  db.reads.length = 0;
+  assert.equal(await first.load({ skipUnchanged: true }), true);
+  assert.deepEqual(db.reads, ["revision", "data, revision"]);
+  assert.equal(first.data.tasks[1].text, "Changed on another device");
+  db.reads.length = 0;
+  assert.equal(await first.load(), true);
+  assert.deepEqual(db.reads, ["data, revision"]);
+});
+
+test("edits during a revision check are retained and revision errors remain visible", async () => {
+  const db = database();
+  const store = new VaultStore(db, "owner");
+  await store.load();
+  addTask(store);
+  await store.save();
+  let resume;
+  db.pauseNext(
+    new Promise((resolve) => {
+      resume = resolve;
+    })
+  );
+  const refresh = store.load({ skipUnchanged: true });
+  addTask(store, "Unsaved draft");
+  resume();
+  assert.equal(await refresh, false);
+  assert.equal(store.dirty, true);
+  assert.equal(store.data.tasks[1].text, "Unsaved draft");
+  await store.save();
+  db.failNext("Revision check failed");
+  await assert.rejects(
+    store.load({ skipUnchanged: true }),
+    /Revision check failed/
+  );
+  assert.equal(store.data.tasks[1].text, "Unsaved draft");
 });

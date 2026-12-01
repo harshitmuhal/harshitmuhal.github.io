@@ -38,9 +38,30 @@ export function isSafeLink(value) {
   }
 }
 
-export function validateContent(content) {
+const namedColours = new Set(
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato transparent turquoise violet wheat white whitesmoke yellow yellowgreen".split(
+    " "
+  )
+);
+
+export function isSafeColour(value) {
+  if (typeof value !== "string") return false;
+  if (
+    /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value) ||
+    namedColours.has(value.toLowerCase())
+  )
+    return true;
+  const rgba = value.match(
+    /^rgba\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3}),\s*(0(?:\.\d+)?|1(?:\.0+)?)\)$/i
+  );
+  return Boolean(
+    rgba && rgba.slice(1, 4).every((channel) => Number(channel) <= 255)
+  );
+}
+
+export function contentValidationError(content) {
   if (!content || !Array.isArray(content.ops) || !content.ops.length)
-    return false;
+    return "Missing rich-text operations.";
   for (const op of content.ops) {
     if (
       !op ||
@@ -48,19 +69,21 @@ export function validateContent(content) {
       !op.insert ||
       Object.keys(op).some((key) => !["insert", "attributes"].includes(key))
     )
-      return false;
+      return "Invalid text operation or unsupported embed.";
     if (op.attributes !== undefined) {
       if (
         !op.attributes ||
         typeof op.attributes !== "object" ||
         Array.isArray(op.attributes)
       )
-        return false;
+        return "Invalid text attributes.";
       for (const [key, value] of Object.entries(op.attributes)) {
         if (
-          ["bold", "italic", "strike"].includes(key) &&
+          ["bold", "italic", "strike", "underline"].includes(key) &&
           typeof value === "boolean"
         )
+          continue;
+        if (["color", "background"].includes(key) && isSafeColour(value))
           continue;
         if (key === "header" && [1, 2, 3].includes(value)) continue;
         if (key === "link" && isSafeLink(value)) continue;
@@ -76,11 +99,17 @@ export function validateContent(content) {
           ["bullet", "ordered", "checked", "unchecked"].includes(value)
         )
           continue;
-        return false;
+        return `Unsupported text attribute or value: ${JSON.stringify(key)}.`;
       }
     }
   }
-  return content.ops.at(-1).insert.endsWith("\n");
+  return content.ops.at(-1).insert.endsWith("\n")
+    ? null
+    : "Rich text must end with a newline.";
+}
+
+export function validateContent(content) {
+  return contentValidationError(content) === null;
 }
 
 export function contentText(content) {

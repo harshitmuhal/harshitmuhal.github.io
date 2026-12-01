@@ -2,6 +2,8 @@
 
 The `/notes/` page is a static GitHub Pages page. Supabase provides email sign-in and a private database; GitHub Pages needs no server or build step.
 
+When releasing frontend changes, bump the shared `?v=` release identifier on the stylesheet and module entry in `notes/index.html` and the module imports in `notes/app.js` and `notes/vault.js`. Keep these versions identical so browsers cannot combine cached, incompatible modules. If an older tab reports a missing module export, hard-refresh with Ctrl+Shift+R; do not clear site storage or delete cloud notes to resolve it.
+
 1. Create a Supabase project at https://supabase.com/dashboard.
 2. Run `notes/supabase.sql` in its SQL editor. The row-level policies restrict each account to its own vault. Never disable row-level security.
 3. In Supabase Authentication, enable the Email provider. Set the Site URL to `https://harshitmuhal.github.io/notes/` and add that exact URL to allowed redirect URLs. For local development, also allow `http://localhost:8000/notes/`.
@@ -22,9 +24,13 @@ Google's authorized redirect URI is your hosted Supabase project's `/auth/v1/cal
 
 ## How saving works
 
+Background refreshes check the cloud revision first and only download/re-render the vault if it changed. This preserves the editor and undo history when nothing changed. Initial sign-in and explicit **Reload cloud copy** still fetch the complete vault; notes are not cached to persistent browser storage. Sidebar rendering calculates folder counts and note ordering once per pass, and normal text/title edits update the edited row without rebuilding the list unless search results or ordering change.
+
 Notes and categories autosave after a short pause. The sidebar contains your notes; the main area is one editor. Use **Text / Heading 1 / Heading 2 / Heading 3**, **Bullet list**, **Numbered list**, or **Checklist** to mix paragraphs and multiple lists in the same note. The compact formatting bar uses icon buttons with accessible labels and hover tooltips; the list icons show bullets, numbers, and checkboxes. Click a checklist box to check it and strike through its text; click again to undo. Press Enter for another list item and Enter twice to return to a paragraph. Bold, italic, and strikethrough are also available. Each note belongs to one category. Deleting a category moves its notes into Inbox. Numbered lists support the same nesting and cloud saves as other lists, with no database migration needed.
 
 Press **Tab** anywhere in a list or checklist item to nest it; **Shift+Tab** moves it back a level. Select multiple items to indent or outdent them together. The **Indent / Outdent** toolbar buttons provide the same controls on mobile. Up to eight indentation levels are supported, and nesting and checkbox completion persist in cloud saves. Checking a parent does not automatically check its nested items.
+
+The **Underline** button (or Ctrl/Cmd+U), **Font colour** palette (A with a colour line), and **Text highlight** palette format selected text or subsequent typing at the cursor. Choose **Default text colour** to follow the current theme and **No highlight** to remove a highlight. **Clear formatting** also removes underline and both colours. Explicit colours are saved as six-digit hex values and remain the same across themes; the default text colour adapts. Highlight choices use pale colours with dark default text for readability in either theme. These attributes sync with the existing rich note content; no database changes are needed.
 
 Select text and use the chain-link toolbar button to attach an **http:// or https://** URL in the styled link dialog. Place the cursor inside a link and use the same button to edit its URL, or choose **Remove link** without deleting the text. Cancel or Escape leaves the note unchanged. Invalid URLs show an error inside the dialog. Ctrl/Cmd-click a link to open it on desktop, or tap it on a touch device. Normal desktop clicks position the cursor for editing. Links are underlined, work inside headings and nested checklists, and sync with the note; unsupported or malformed URLs are rejected. No database migration is needed.
 
@@ -32,9 +38,15 @@ Delete note/folder and unsaved-draft discard actions use themed confirmation dia
 
 The **Folder** dropdown above the title moves the current note, updates folder counts, and selects the destination folder. The breadcrumb shows the current note's actual folder, including when browsing All notes. The note title is separate from the editor's content headings and has a larger, bolder style. Existing tasks from the old standalone to-do panel remain in the migrated **Things to do** note.
 
-The icon rail toggles the file explorer and opens search. The explorer shows folders and note files; the active note appears in the tab strip. On small screens the explorer opens as a drawer and closes when you select a note. The + button in the tab strip creates a note even when the explorer is hidden. Sync state, retry, and cloud-reload controls appear in the workspace header. There is no footer, word counter, or export/import feature.
+Drag a folder or note row with a mouse to arrange it. On touch screens, hold anywhere on the row briefly, then drag; a swipe started immediately still scrolls, and a tap still selects. There are no dotted drag grips or grab-hand cursors. An insertion line shows the destination, the list auto-scrolls near its edges, and order is saved only when you drop. Escape or dropping outside the list cancels the move. Moving an item inserts it into its new position rather than swapping with the destination. Dragging never changes a note's folder.
+
+Each row's **Actions** (three dots) button offers **Move up / Move down** as a keyboard and non-drag alternative. Custom folders also offer **Rename folder**; Cancel/Escape makes no change and names must remain unique. Inbox cannot be renamed or deleted, but it can be reordered. **All notes** always stays first and is a view, not a folder. Clear search before rearranging: dragging and move actions are disabled while a search is active. Folder order is saved in the existing categories array. Notes remain newest-edited-first until you first move a note; then `noteOrder` preserves manual positions even when editing. New notes appear before existing manually ordered notes. Reordering within a folder leaves notes outside that folder in their existing global positions. The order and folder names autosave with the vault and sync across devices; no SQL migration is required. The notes page shares the portfolio's HM favicon.
+
+The icon rail toggles the file explorer and opens search. The explorer shows folders and note files; the active note appears in the current-note header. On small screens the explorer opens as a drawer and closes when you select a note. The + button in the header creates a note even when the explorer is hidden. Sync state, retry, and cloud-reload controls appear in the workspace header. A compact bottom status bar displays the selected note's character count and last-updated date/time in the browser's locale. The count includes spaces and line breaks in the note body, excludes the title and Quill's required final newline, and counts Unicode code points (an emoji may contain multiple code points). Last updated reflects the note's edit timestamp, not confirmation of a cloud save; the separate sync indicator reports save status. Empty selection shows 0 characters and no timestamp. There is no word counter or export/import feature.
 
 The editor uses the full available width with compact spacing. Light is the default theme; the moon/sun button in the icon rail switches between light and dark. Your theme choice is saved in this browser, independently of your cloud notes.
+
+On mobile, the redundant current-note tab and breadcrumb are hidden, leaving a compact single-row header with the new-note action and sync controls. The folder selector remains available for moving notes. Formatting separators are hidden on narrow screens so they do not wrap onto a line alone. Metadata uses higher-contrast colors and a 12px status bar. Row action buttons have 44px touch targets; rows without any available actions do not open empty popovers. Escape returns focus from a popover to its trigger. The mobile file explorer has an explicit close button, contains keyboard focus while open, and makes the editor behind it inert. **Retry sync** appears only after an actual save error, not during the normal unsaved/autosave interval.
 
 On mobile and touch devices, editable fields use at least 16px text to avoid the small-font focus-zoom trigger. This applies to login email, search, folder/style selectors, the new-folder dialog, and the note body. Pinch-to-zoom remains available. Resizing across responsive breakpoints preserves the explorer's selected open/closed state rather than resetting it. After updating the site, reload to pick up the latest styles; validate focus and keyboard behavior on an actual phone as well as an emulator.
 
@@ -48,7 +60,7 @@ If saving fails or you are offline, the page shows an error and retains the unsa
 
 From the repository root, run `python -m http.server 8000 --bind 127.0.0.1`, then open `http://localhost:8000/notes/`. Use an HTTP server rather than opening the file directly. The Supabase browser library and Quill editor load from jsDelivr and require an internet connection. Keep the production Supabase Site URL unchanged when adding the local allowed redirect URL.
 
-Run the focused sync, content, and theme tests with `node --test notes/vault.test.mjs notes/content.test.mjs notes/theme.test.mjs`.
+Run the focused sync, content, organization, and theme tests with `node --test notes/vault.test.mjs notes/content.test.mjs notes/organization.test.mjs notes/theme.test.mjs`.
 
 ## Verify your deployment
 
@@ -60,6 +72,8 @@ Also verify Google account selection after signing out, a folder move from All n
 
 - `index.html`, `style.css`, and `app.js`: workspace UI, sign-in actions, and interactions.
 - `content.js`: rich-text operations, legacy text conversion, and standalone-task migration.
+- `organization.js`: legacy/custom note ordering, stepwise moves, and insertion into visible results.
+- `reorder.js`: mouse/touch drag gestures, insertion feedback, cancellation, and list-edge auto-scroll.
 - `vault.js`: cloud loading, saves, revision checks, and data validation.
 - `theme.js`: browser-local light/dark preference, restored before styles render.
 - `config.js`: public Supabase URL and publishable/anon key only.

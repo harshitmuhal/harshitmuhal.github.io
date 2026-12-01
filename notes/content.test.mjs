@@ -156,6 +156,77 @@ test("nested list content accepts Quill indent levels and rejects invalid levels
   }
 });
 
+test("underline and text/highlight colours are preserved while unsafe style values are rejected", () => {
+  const content = {
+    ops: [
+      {
+        insert: "Marked text",
+        attributes: {
+          underline: true,
+          color: "#2563eb",
+          background: "#ffe58f",
+        },
+      },
+      { insert: "\n" },
+    ],
+  };
+  assert.equal(validateContent(content), true);
+  assert.equal(contentText(content), "Marked text");
+  for (const key of ["color", "background"]) {
+    for (const value of [
+      "url(javascript:alert(1))",
+      "red;display:none",
+      "#12345g",
+      "",
+      false,
+      null,
+      "notacolour",
+      "rgba(256, 0, 0, 0.5)",
+      "rgba(0, 0, 0, 2)",
+    ]) {
+      assert.equal(
+        validateContent({
+          ops: [
+            { insert: "Text", attributes: { [key]: value } },
+            { insert: "\n" },
+          ],
+        }),
+        false
+      );
+    }
+    for (const key of ["color", "background"]) {
+      for (const value of [
+        "red",
+        "Yellow",
+        "rebeccapurple",
+        "#fff",
+        "#ffff",
+        "#12345678",
+        "rgba(255, 0, 0, 0.5)",
+      ]) {
+        assert.equal(
+          validateContent({
+            ops: [
+              { insert: "Pasted colour", attributes: { [key]: value } },
+              { insert: "\n" },
+            ],
+          }),
+          true
+        );
+      }
+    }
+  }
+  assert.equal(
+    validateContent({
+      ops: [
+        { insert: "Text", attributes: { underline: "yes" } },
+        { insert: "\n" },
+      ],
+    }),
+    false
+  );
+});
+
 test("headings, hyperlinks and nested bullet, numbered and checkbox lists survive a cloud save and reload", async () => {
   let row = null;
   const client = {
@@ -198,7 +269,13 @@ test("headings, hyperlinks and nested bullet, numbered and checkbox lists surviv
     { insert: "\n", attributes: { list: "checked", indent: 2 } },
     {
       insert: "Project page",
-      attributes: { link: "https://example.com/project", bold: true },
+      attributes: {
+        link: "https://example.com/project",
+        bold: true,
+        underline: true,
+        color: "#2563eb",
+        background: "#ffe58f",
+      },
     },
     { insert: "\n", attributes: { list: "unchecked", indent: 1 } }
   );

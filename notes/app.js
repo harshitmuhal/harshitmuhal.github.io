@@ -1,10 +1,16 @@
-import { VaultStore } from "./vault.js";
+import { VaultStore } from "./vault.js?v=20261201-3";
+import {
+  orderedNotes,
+  moveInOrder,
+  insertInOrder,
+} from "./organization.js?v=20261201-3";
+import { enableReordering } from "./reorder.js?v=20261201-3";
 import {
   contentFromText,
   contentText,
   isSafeLink,
   migrateLegacyTasks,
-} from "./content.js";
+} from "./content.js?v=20261201-3";
 
 const $ = (id) => document.getElementById(id);
 let client;
@@ -19,7 +25,14 @@ let richEditor;
 let linkSelection = null;
 let confirmPending = false;
 let showPreviews = false;
+let rowMenu = null;
+let editingFolder = null;
+let colourSelection = null;
 const mobileLayout = window.matchMedia("(max-width: 760px)");
+const noteDateFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+});
 
 function updateThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
@@ -71,12 +84,26 @@ $("toggle-theme").addEventListener("click", () => {
 });
 
 function setSidebarOpen(open) {
+  const sidebar = $("file-explorer");
+  const wasFocused = sidebar.contains(document.activeElement);
+  if (!open) closeRowMenu();
   $("workspace").classList.toggle(
     "sidebar-collapsed",
     !open && !mobileLayout.matches
   );
   $("workspace").classList.toggle("sidebar-open", open && mobileLayout.matches);
   $("toggle-sidebar").setAttribute("aria-expanded", String(open));
+  sidebar.inert = !open;
+  document.querySelector(".main").inert = mobileLayout.matches && open;
+  if (mobileLayout.matches && open) {
+    sidebar.setAttribute("role", "dialog");
+    sidebar.setAttribute("aria-modal", "true");
+    $("close-sidebar").focus();
+  } else {
+    sidebar.removeAttribute("role");
+    sidebar.removeAttribute("aria-modal");
+    if (!open && wasFocused) $("toggle-sidebar").focus();
+  }
 }
 
 setSidebarOpen(!mobileLayout.matches);
@@ -87,6 +114,10 @@ $("toggle-sidebar").addEventListener("click", () =>
   setSidebarOpen($("toggle-sidebar").getAttribute("aria-expanded") !== "true")
 );
 $("sidebar-backdrop").addEventListener("click", () => setSidebarOpen(false));
+$("close-sidebar").addEventListener("click", () => {
+  setSidebarOpen(false);
+  $("toggle-sidebar").focus();
+});
 $("focus-search").addEventListener("click", () => {
   setSidebarOpen(true);
   $("search").focus();
@@ -95,6 +126,36 @@ $("quick-new-note").addEventListener("click", () => {
   $("new-note").click();
 });
 document.addEventListener("keydown", (event) => {
+  if (
+    event.key === "Tab" &&
+    mobileLayout.matches &&
+    $("workspace").classList.contains("sidebar-open") &&
+    !document.querySelector("dialog[open]") &&
+    !$("row-menu").matches(":popover-open")
+  ) {
+    const controls = [
+      ...$("file-explorer").querySelectorAll(
+        "button:not(:disabled), input:not(:disabled), a[href], select:not(:disabled)"
+      ),
+    ].filter((element) => element.getClientRects().length > 0);
+    const first = controls[0],
+      last = controls.at(-1);
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        !$("file-explorer").contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      last?.focus();
+    } else if (
+      !event.shiftKey &&
+      (document.activeElement === last ||
+        !$("file-explorer").contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
   if (
     event.key === "Escape" &&
     !document.querySelector("dialog[open]") &&
@@ -144,12 +205,12 @@ function status(state) {
     saved: "Synced to cloud",
     saving: "Saving...",
     dirty: "Unsaved changes",
-    error: "Sync failed - draft not saved",
-    conflict: "Sync conflict - draft not saved",
+    error: "Sync failed",
+    conflict: "Sync conflict",
   };
   $("sync-status").textContent = labels[state];
   $("sync-status").dataset.state = state;
-  $("retry").hidden = !["error", "dirty"].includes(state);
+  $("retry").hidden = state !== "error";
   $("reload").hidden = state !== "conflict";
 }
 
@@ -180,20 +241,215 @@ function note() {
 
 function visibleNotes() {
   const query = $("search").value.trim().toLowerCase();
-  return store.data.notes
-    .filter(
-      (item) =>
-        (activeCategory === "all" || item.categoryId === activeCategory) &&
-        `${item.title}\n${item.body}`.toLowerCase().includes(query)
-    )
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return orderedNotes(store.data).filter(
+    (item) =>
+      (activeCategory === "all" || item.categoryId === activeCategory) &&
+      (!query || `${item.title}\n${item.body}`.toLowerCase().includes(query))
+  );
 }
 
+function closeRowMenu() {
+  const menu = $("row-menu");
+  rowMenu?.trigger.setAttribute("aria-expanded", "false");
+  if (menu.matches(":popover-open")) menu.hidePopover();
+}
+
+function announceMove(message) {
+  $("reorder-status").textContent = message;
+}
+
+function applyOrder(kind, ids) {
+  if (kind === "folder") {
+    const folders = new Map(
+      store.data.categories.map((folder) => [folder.id, folder])
+    );
+    store.data.categories = ids.map((id) => folders.get(id));
+  } else store.data.noteOrder = ids;
+  changed();
+  renderCategories();
+  renderNotes();
+}
+
+function orderIds(kind) {
+  return kind === "folder"
+    ? store.data.categories.map((folder) => folder.id)
+    : visibleNotes().map((item) => item.id);
+}
+
+function fullOrderIds(kind) {
+  return kind === "folder"
+    ? orderIds(kind)
+    : orderedNotes(store.data).map((item) => item.id);
+}
+
+function focusRow(kind, id) {
+  const container = kind === "folder" ? $("categories") : $("note-list");
+  container
+    .querySelector(`[data-item-id="${CSS.escape(id)}"] .row-options`)
+    ?.focus();
+}
+
+function showRowMenu(trigger, kind, id) {
+  if (!ready) return;
+  if ($("row-menu").matches(":popover-open") && rowMenu?.trigger === trigger) {
+    closeRowMenu();
+    return;
+  }
+  closeRowMenu();
+  const ids = orderIds(kind);
+  const position = ids.indexOf(id);
+  const searching = Boolean($("search").value.trim());
+  if ((searching || ids.length < 2) && (kind === "note" || id === "inbox"))
+    return;
+  rowMenu = { trigger, kind, id, store };
+  $("row-move-up").disabled = searching || position <= 0;
+  $("row-move-down").disabled =
+    searching || position < 0 || position >= ids.length - 1;
+  $("row-rename").hidden = kind !== "folder" || id === "inbox";
+  $("row-menu-title").textContent = searching
+    ? "Clear search to rearrange"
+    : `${kind === "folder" ? "Folder" : "Note"} actions`;
+  trigger.setAttribute("aria-expanded", "true");
+  $("row-menu").showPopover();
+  const anchor = trigger.getBoundingClientRect();
+  const box = $("row-menu").getBoundingClientRect();
+  $("row-menu").style.left = `${Math.max(
+    8,
+    Math.min(innerWidth - box.width - 8, anchor.right - box.width)
+  )}px`;
+  $("row-menu").style.top = `${Math.max(
+    8,
+    Math.min(innerHeight - box.height - 8, anchor.bottom + 4)
+  )}px`;
+  $("row-menu").querySelector("button:not(:disabled):not([hidden])")?.focus();
+}
+
+function organizeRow(button, id, kind, name, canMove) {
+  if (id === "all") return button;
+  const row = document.createElement("div");
+  row.className = "explorer-row";
+  row.dataset.itemId = id;
+  row.dataset.kind = kind;
+  button.setAttribute("aria-describedby", "reorder-help");
+  const options = document.createElement("button");
+  options.type = "button";
+  options.className = "row-options";
+  options.append(icon("more"));
+  options.setAttribute("aria-label", `Actions for ${kind}: ${name}`);
+  options.setAttribute("aria-expanded", "false");
+  options.setAttribute("aria-controls", "row-menu");
+  options.title = `Actions for ${name}`;
+  options.disabled = !ready;
+  options.hidden = !canMove && (kind === "note" || id === "inbox");
+  options.addEventListener("click", () => showRowMenu(options, kind, id));
+  row.append(button, options);
+  return row;
+}
+
+$("row-menu").addEventListener("toggle", (event) => {
+  if (event.newState === "closed") {
+    rowMenu?.trigger.setAttribute("aria-expanded", "false");
+    const active = document.activeElement;
+    if (
+      (active === document.body || $("row-menu").contains(active)) &&
+      rowMenu?.trigger.isConnected &&
+      rowMenu.trigger.getClientRects().length &&
+      !document.querySelector("dialog[open]")
+    )
+      rowMenu.trigger.focus({ preventScroll: true });
+  }
+});
+$("row-menu").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    const trigger = rowMenu?.trigger;
+    closeRowMenu();
+    if (trigger?.isConnected) trigger.focus();
+  }
+});
+$("categories").addEventListener("scroll", closeRowMenu, { passive: true });
+$("note-list").addEventListener("scroll", closeRowMenu, { passive: true });
+window.addEventListener("resize", closeRowMenu);
+for (const [button, direction] of [
+  [$("row-move-up"), -1],
+  [$("row-move-down"), 1],
+]) {
+  button.addEventListener("click", () => {
+    const context = rowMenu;
+    closeRowMenu();
+    if (
+      !context ||
+      !ready ||
+      context.store !== store ||
+      $("search").value.trim()
+    )
+      return;
+    const ids = fullOrderIds(context.kind);
+    if (!moveInOrder(ids, context.id, direction, orderIds(context.kind)))
+      return;
+    applyOrder(context.kind, ids);
+    focusRow(context.kind, context.id);
+    announceMove(
+      `${context.kind === "folder" ? "Folder" : "Note"} moved ${
+        direction < 0 ? "up" : "down"
+      }.`
+    );
+  });
+}
+$("row-rename").addEventListener("click", () => {
+  const context = rowMenu;
+  closeRowMenu();
+  if (context && ready && store === context.store && context.id !== "inbox")
+    openFolderDialog(context.id);
+});
+
+const reorderControllers = ["folder", "note"].map((kind) =>
+  enableReordering(kind === "folder" ? $("categories") : $("note-list"), {
+    canDrag: () =>
+      ready &&
+      !loading &&
+      !$("search").value.trim() &&
+      !document.querySelector("dialog[open]"),
+    onStart: () => {
+      closeRowMenu();
+      return { store, generation: store.generation, ids: orderIds(kind) };
+    },
+    onDrop: (id, targetId, after, context) => {
+      if (
+        store !== context.store ||
+        store.generation !== context.generation ||
+        JSON.stringify(orderIds(kind)) !== JSON.stringify(context.ids)
+      ) {
+        announceMove("The list changed. Move cancelled; try again.");
+        return;
+      }
+      const ids = fullOrderIds(kind);
+      if (insertInOrder(ids, id, targetId, after, context.ids)) {
+        applyOrder(kind, ids);
+        announceMove(
+          `${
+            kind === "folder" ? "Folder" : "Note"
+          } moved. Order will sync to the cloud.`
+        );
+      } else announceMove("Order unchanged.");
+      focusRow(kind, id);
+    },
+    announce: announceMove,
+  })
+);
+
 function renderCategories() {
+  closeRowMenu();
+  reorderControllers[0].cancel();
   const categories = [
     { id: "all", name: "All notes" },
     ...store.data.categories,
   ];
+  const counts = new Map();
+  for (const item of store.data.notes)
+    counts.set(item.categoryId, (counts.get(item.categoryId) || 0) + 1);
+  const canMove = !$("search").value.trim() && store.data.categories.length > 1;
   $("categories").replaceChildren(
     ...categories.map((category) => {
       const button = document.createElement("button");
@@ -209,9 +465,10 @@ function renderCategories() {
       label.textContent = category.name;
       const count = document.createElement("span");
       count.className = "category-count";
-      count.textContent = store.data.notes.filter(
-        (item) => category.id === "all" || item.categoryId === category.id
-      ).length;
+      count.textContent =
+        category.id === "all"
+          ? store.data.notes.length
+          : counts.get(category.id) || 0;
       button.append(
         icon(category.id === "all" ? "file" : "folder"),
         label,
@@ -222,7 +479,7 @@ function renderCategories() {
         selectedNote = visibleNotes()[0]?.id || null;
         render();
       });
-      return button;
+      return organizeRow(button, category.id, "folder", category.name, canMove);
     })
   );
   const name =
@@ -241,8 +498,64 @@ function renderCategories() {
   );
 }
 
-function renderNotes() {
+function updateNoteStatus() {
+  const item = store && note();
+  const count = Array.from(item?.body || "").length;
+  $("character-count").textContent = `${count.toLocaleString()} ${
+    count === 1 ? "character" : "characters"
+  }`;
+  $("updated-label").textContent = item ? "Last updated" : "No note selected";
+  $("last-updated").hidden = !item;
+  $("last-updated").textContent = item
+    ? new Date(item.updatedAt).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "";
+  if (item) {
+    $("last-updated").dateTime = item.updatedAt;
+    $("last-updated").title = new Date(item.updatedAt).toLocaleString();
+  } else {
+    $("last-updated").removeAttribute("datetime");
+    $("last-updated").removeAttribute("title");
+  }
+}
+
+function updateNoteCard(button, item) {
+  button.title = item.title.trim() || "Untitled note";
+  button.querySelector("strong").textContent = button.title;
+  button.querySelector("small").textContent =
+    item.body.slice(0, 100) || "No content yet";
+  const date = button.querySelector("time");
+  date.dateTime = item.updatedAt;
+  date.textContent = noteDateFormatter.format(new Date(item.updatedAt));
+}
+
+function renderNotes(updateOnly = false) {
+  closeRowMenu();
+  reorderControllers[1].cancel();
   const notes = visibleNotes();
+  const rows = Array.from($("note-list").children);
+  if (
+    updateOnly &&
+    notes.length === rows.length &&
+    notes.every((item, index) => rows[index].dataset.itemId === item.id)
+  ) {
+    const row = rows.find((element) => element.dataset.itemId === selectedNote);
+    if (row) {
+      const item = note();
+      const button = row.querySelector(".note-card");
+      updateNoteCard(button, item);
+      const options = row.querySelector(".row-options");
+      options.setAttribute("aria-label", `Actions for note: ${button.title}`);
+      options.title = `Actions for ${button.title}`;
+    }
+    updateNoteStatus();
+    return;
+  }
+  const canMove = !$("search").value.trim() && notes.length > 1;
   $("note-count").textContent = notes.length;
   $("empty-notes").hidden = notes.length > 0;
   $("empty-notes").textContent = $("search").value.trim()
@@ -256,30 +569,25 @@ function renderNotes() {
         item.id === selectedNote ? " active" : ""
       }`;
       button.setAttribute("aria-pressed", String(item.id === selectedNote));
-      button.title = item.title.trim() || "Untitled note";
       const title = document.createElement("strong");
-      title.textContent = item.title.trim() || "Untitled note";
       const preview = document.createElement("small");
-      preview.textContent = item.body.slice(0, 100) || "No content yet";
       const date = document.createElement("time");
-      date.dateTime = item.updatedAt;
-      date.textContent = new Date(item.updatedAt).toLocaleDateString(
-        undefined,
-        { month: "short", day: "numeric" }
-      );
       button.append(icon("file"), title, preview, date);
+      updateNoteCard(button, item);
       button.addEventListener("click", () => {
         selectedNote = item.id;
         renderNotes();
         renderEditor();
         if (mobileLayout.matches) setSidebarOpen(false);
       });
-      return button;
+      return organizeRow(button, item.id, "note", button.title, canMove);
     })
   );
+  updateNoteStatus();
 }
 
 function renderEditor() {
+  closeColourPalette();
   const item = note();
   $("editor").hidden = !item;
   $("empty-editor").hidden = Boolean(item);
@@ -292,6 +600,7 @@ function renderEditor() {
   richEditor.history.clear();
   $("note-category").value = item?.categoryId || "inbox";
   decorateChecklist();
+  updateNoteStatus();
 }
 
 function decorateChecklist() {
@@ -410,6 +719,139 @@ $("link-dialog").addEventListener("close", () => {
   linkSelection = null;
 });
 
+function closeColourPalette(restoreFocus = false) {
+  const trigger = colourSelection?.trigger;
+  $("colour-palette").hidePopover();
+  trigger?.setAttribute("aria-expanded", "false");
+  colourSelection = null;
+  if (restoreFocus) trigger?.focus();
+}
+
+function applyColour(value) {
+  const selection = colourSelection;
+  if (!selection) return;
+  closeColourPalette();
+  if (
+    !ready ||
+    store !== selection.store ||
+    selectedNote !== selection.noteId ||
+    store.generation !== selection.generation ||
+    JSON.stringify(richEditor.getContents().ops) !== selection.content
+  ) {
+    showError(
+      "This note changed while choosing a colour. Select the text and try again."
+    );
+    return;
+  }
+  richEditor.setSelection(selection.range, "silent");
+  if (selection.range.length) {
+    richEditor.formatText(selection.range, selection.format, value, "user");
+  } else {
+    richEditor.format(selection.format, value, "user");
+  }
+  richEditor.focus();
+}
+
+function openColourPalette(format, trigger) {
+  if (!ready) return;
+  if (colourSelection?.trigger === trigger) {
+    closeColourPalette(true);
+    return;
+  }
+  closeColourPalette();
+  const range = richEditor.getSelection(true);
+  if (!range) return;
+  colourSelection = {
+    range,
+    format,
+    trigger,
+    store,
+    noteId: selectedNote,
+    generation: store.generation,
+    content: JSON.stringify(richEditor.getContents().ops),
+  };
+  const highlight = format === "background";
+  const colours = highlight
+    ? [
+        ["Yellow", "#ffe58f"],
+        ["Green", "#bbf7d0"],
+        ["Blue", "#bfdbfe"],
+        ["Purple", "#ddd6fe"],
+        ["Pink", "#fbcfe8"],
+        ["Orange", "#fed7aa"],
+      ]
+    : [
+        ["Black", "#262626"],
+        ["White", "#ffffff"],
+        ["Red", "#c62828"],
+        ["Amber", "#b45309"],
+        ["Green", "#15803d"],
+        ["Blue", "#2563eb"],
+        ["Purple", "#7c3aed"],
+        ["Pink", "#be185d"],
+      ];
+  const current = richEditor.getFormat(range)[format];
+  $("colour-palette-title").textContent = highlight
+    ? "Text highlight"
+    : "Font colour";
+  $("reset-colour").textContent = highlight
+    ? "No highlight"
+    : "Default text colour";
+  $("colour-swatches").replaceChildren(
+    ...colours.map(([name, value]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.title = name;
+      button.setAttribute("aria-label", name);
+      button.setAttribute("aria-pressed", String(current === value));
+      const swatch = document.createElement("span");
+      swatch.setAttribute("aria-hidden", "true");
+      swatch.style.setProperty("--swatch", value);
+      button.append(swatch);
+      button.addEventListener("click", () => applyColour(value));
+      return button;
+    })
+  );
+  trigger.setAttribute("aria-expanded", "true");
+  const palette = $("colour-palette");
+  palette.showPopover();
+  const bounds = trigger.getBoundingClientRect();
+  palette.style.left = `${Math.max(
+    12,
+    Math.min(bounds.left, innerWidth - palette.offsetWidth - 12)
+  )}px`;
+  palette.style.top = `${Math.max(
+    12,
+    bounds.bottom + palette.offsetHeight + 8 > innerHeight
+      ? bounds.top - palette.offsetHeight - 8
+      : bounds.bottom + 8
+  )}px`;
+  palette.querySelector("button").focus();
+}
+
+$("font-colour").addEventListener("click", () =>
+  openColourPalette("color", $("font-colour"))
+);
+$("highlight-colour").addEventListener("click", () =>
+  openColourPalette("background", $("highlight-colour"))
+);
+$("reset-colour").addEventListener("click", () => applyColour(false));
+$("colour-palette").addEventListener("toggle", (event) => {
+  if (
+    event.newState === "closed" &&
+    !$("colour-palette").matches(":popover-open")
+  )
+    closeColourPalette();
+});
+$("colour-palette").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeColourPalette(true);
+  }
+});
+window.addEventListener("resize", () => closeColourPalette());
+
 function initEditor() {
   if (!window.Quill)
     throw new Error(
@@ -419,7 +861,18 @@ function initEditor() {
     theme: null,
     placeholder:
       "Start writing... Add a heading or a checklist whenever you need one.",
-    formats: ["header", "bold", "italic", "strike", "list", "indent", "link"],
+    formats: [
+      "header",
+      "bold",
+      "italic",
+      "strike",
+      "underline",
+      "color",
+      "background",
+      "list",
+      "indent",
+      "link",
+    ],
     modules: {
       toolbar: {
         container: "#format-toolbar",
@@ -481,6 +934,18 @@ function initEditor() {
   richEditor.on("editor-change", () => {
     if ($("text-style").selectedIndex < 0 && !richEditor.getSelection())
       $("text-style").value = "";
+    const selection = richEditor.getSelection();
+    if (selection) {
+      const formats = richEditor.getFormat(selection);
+      $("font-colour-control").style.setProperty(
+        "--chosen-colour",
+        typeof formats.color === "string" ? formats.color : "var(--text)"
+      );
+      $("highlight-control").style.setProperty(
+        "--chosen-colour",
+        typeof formats.background === "string" ? formats.background : "#ffe58f"
+      );
+    }
   });
   richEditor.on("text-change", (_delta, _old, source) => {
     decorateChecklist();
@@ -490,7 +955,7 @@ function initEditor() {
     item.body = contentText(item.content);
     item.updatedAt = new Date().toISOString();
     changed();
-    renderNotes();
+    renderNotes(true);
   });
 }
 
@@ -501,12 +966,26 @@ function render() {
 }
 
 async function loadCloud(force = false) {
-  if (!store || loading || store.pending || (!force && store.dirty)) return;
+  if (
+    !store ||
+    loading ||
+    store.pending ||
+    reorderControllers.some((controller) => controller.busy) ||
+    (!force && store.dirty)
+  )
+    return;
   loading = true;
   const current = store;
   try {
-    const loaded = await current.load();
-    if (current !== store || !loaded) return;
+    const loaded = await current.load({ skipUnchanged: !force });
+    if (current !== store) return;
+    if (!loaded) {
+      if (ready && !current.dirty && !current.conflict) {
+        clearError();
+        $("reload").hidden = true;
+      }
+      return;
+    }
     ready = true;
     document.querySelector(".content-grid").inert = false;
     $("new-note").disabled = false;
@@ -544,6 +1023,8 @@ async function loadCloud(force = false) {
 async function applySession(session) {
   if (session?.user.id === store?.userId) return;
   const version = ++sessionVersion;
+  closeRowMenu();
+  reorderControllers.forEach((controller) => controller.cancel());
   clearTimeout(saveTimer);
   store = null;
   ready = false;
@@ -556,6 +1037,7 @@ async function applySession(session) {
   $("note-tab-title").textContent = "No note open";
   $("path-note").textContent = "No note open";
   document.title = "Notes | Personal vault";
+  updateNoteStatus();
   document
     .querySelectorAll("dialog[open]")
     .forEach((dialog) => dialog.close("cancel"));
@@ -653,7 +1135,7 @@ $("note-title").addEventListener("input", () => {
   updateNoteLabel();
   item.updatedAt = new Date().toISOString();
   changed();
-  renderNotes();
+  renderNotes(true);
 });
 
 $("note-category").addEventListener("change", () => {
@@ -683,13 +1165,18 @@ $("delete-note").addEventListener("click", async () => {
   )
     return;
   store.data.notes = store.data.notes.filter((item) => item.id !== noteId);
+  if (store.data.noteOrder)
+    store.data.noteOrder = store.data.noteOrder.filter((id) => id !== noteId);
   selectedNote = visibleNotes()[0]?.id || null;
   changed();
   render();
 });
 
 $("search").addEventListener("input", () => {
-  if (ready) renderNotes();
+  if (ready) {
+    renderCategories();
+    renderNotes();
+  }
 });
 $("toggle-previews").addEventListener("click", () => {
   showPreviews = !showPreviews;
@@ -699,35 +1186,70 @@ $("toggle-previews").addEventListener("click", () => {
   $("toggle-previews").title = label;
   if (ready) renderNotes();
 });
-$("add-category").addEventListener("click", () => {
+
+function openFolderDialog(id = null) {
   if (!ready) return;
+  editingFolder = id ? { id, store } : null;
   $("category-form").reset();
+  $("folder-dialog-title").textContent = id ? "Rename folder" : "New folder";
+  $("save-folder").textContent = id ? "Save name" : "Create folder";
+  if (id)
+    $("category-name").value = store.data.categories.find(
+      (folder) => folder.id === id
+    ).name;
   $("category-error").textContent = "";
   $("category-dialog").showModal();
   $("category-name").focus();
-});
+  if (id) $("category-name").select();
+}
+$("add-category").addEventListener("click", () => openFolderDialog());
 $("cancel-category").addEventListener("click", () =>
   $("category-dialog").close()
 );
+$("category-dialog").addEventListener("close", () => {
+  if (editingFolder?.store === store && ready)
+    focusRow("folder", editingFolder.id);
+});
 $("category-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!ready) return;
   const name = $("category-name").value.trim();
   if (
+    editingFolder &&
+    (editingFolder.store !== store ||
+      !store.data.categories.some((folder) => folder.id === editingFolder.id))
+  ) {
+    $("category-error").textContent =
+      "This folder changed. Cancel and try again.";
+    return;
+  }
+  if (
     !name ||
     store.data.categories.some(
-      (category) => category.name.toLowerCase() === name.toLowerCase()
+      (category) =>
+        category.id !== editingFolder?.id &&
+        category.name.toLowerCase() === name.toLowerCase()
     ) ||
     name.toLowerCase() === "all notes"
   ) {
     $("category-error").textContent = "Enter a unique, non-empty folder name.";
     return;
   }
-  activeCategory = crypto.randomUUID();
-  store.data.categories.push({ id: activeCategory, name });
-  selectedNote = null;
+  if (editingFolder) {
+    store.data.categories.find(
+      (folder) => folder.id === editingFolder.id
+    ).name = name;
+  } else {
+    activeCategory = crypto.randomUUID();
+    store.data.categories.push({ id: activeCategory, name });
+    selectedNote = null;
+  }
   changed();
-  render();
+  if (editingFolder) {
+    renderCategories();
+    renderNotes();
+    updateNoteLabel();
+  } else render();
   $("category-dialog").close();
 });
 $("delete-category").addEventListener("click", async () => {
@@ -811,6 +1333,8 @@ window.addEventListener("online", () => {
 });
 function isEditing() {
   return (
+    reorderControllers.some((controller) => controller.busy) ||
+    $("row-menu").matches(":popover-open") ||
     Boolean(document.querySelector("dialog[open]")) ||
     ["note-title", "category-name"].includes(document.activeElement?.id) ||
     $("editor").contains(document.activeElement)

@@ -91,18 +91,24 @@ Select text and use the chain-link button to add a web URL in a themed dialog. U
 
 The Notes UI uses consistent Folder labels, themed destructive-action confirmations, clear no-results feedback, optional explorer previews with modified dates, and larger touch targets. The header labels the current note; the preview toggle is tab-local and off by default.
 
+The editor also supports **underline, font colours, and text highlighting**. Compact palette controls apply to a selection or new typing. Default text colour follows the theme; explicit colours remain fixed, and Clear Formatting removes them. All three formats sync with notes.
+
+On mobile, redundant tab/breadcrumb rows are hidden and sync/recovery controls remain in a compact header. Metadata has stronger light/dark contrast, row action buttons have 44px touch targets, and the explorer has a close button with keyboard focus containment. Action popovers restore focus on Escape and are hidden when there are no available actions. Retry sync is shown only after a save failure, not during normal autosave.
+
+Drag folder/note rows to reorder on desktop, or hold the row itself to drag on touch screens. There are no drag grips or grab-hand cursors. An insertion line and edge auto-scroll help place items. Each row's **Actions** (three dots) button also provides **Move up / Move down** and custom-folder renaming without dragging; there is no Organize mode. Reordering is disabled during search. Names and ordering sync with the vault. Editing a manually ordered note does not move it; new notes appear first. Inbox remains protected from rename/deletion. The Notes browser tab uses the portfolio's HM favicon.
+
 **Continue with Google** requests account selection on each new Google sign-in. Sign out first to switch the site's account. Email sign-in remains available. Notes belong to your Supabase account, not to the browser's theme setting. The page and its source files are public; database policies protect each account's private note content.
 
 On mobile, the explorer is a drawer that closes when you select a note. Use the icon rail to reopen it or search. Editable fields use at least 16px text to avoid the small-text focus-zoom trigger, while pinch-to-zoom remains enabled. Sidebar open/closed state is preserved across layout changes.
 
-Changes autosave to the cloud after a short pause. Sync status and recovery controls appear in the workspace header; there is no footer, word counter, or export/import feature. Offline or failed saves remain **in memory only**: keep the tab open and retry, or copy unsaved text somewhere safe before leaving. On a concurrent-device conflict, preserve your draft text before reloading the cloud copy; this is not real-time collaborative editing.
+Changes autosave to the cloud after a short pause. Sync status and recovery controls appear in the workspace header. A bottom status bar shows the current note's body character count (spaces/newlines included, title excluded) and last-updated date/time; that timestamp is the edit time, not the cloud-save confirmation. There is no word counter or export/import feature. Offline or failed saves remain **in memory only**: keep the tab open and retry, or copy unsaved text somewhere safe before leaving. On a concurrent-device conflict, preserve your draft text before reloading the cloud copy; this is not real-time collaborative editing.
 
 ### Notes checks
 
 From the repository root:
 
 ```powershell
-node --test notes\vault.test.mjs notes\content.test.mjs notes\theme.test.mjs
+node --test notes\vault.test.mjs notes\content.test.mjs notes\organization.test.mjs notes\theme.test.mjs
 ```
 
 ## 🔧 Customization

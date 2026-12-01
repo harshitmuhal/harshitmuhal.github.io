@@ -1,13 +1,15 @@
-import { validateContent } from "./content.js";
+import { contentValidationError } from "./content.js?v=20261201-3";
 
 export function emptyVault() {
   return { categories: [{ id: "inbox", name: "Inbox" }], notes: [], tasks: [] };
 }
 
 export function validateVault(value) {
-  const invalid = () => {
+  const invalid = (detail = "") => {
     throw new Error(
-      "The cloud vault has an unsupported format. No data has been overwritten."
+      `The cloud vault has an unsupported format. ${
+        detail ? `${detail} ` : ""
+      }No data has been overwritten.`
     );
   };
   if (
@@ -39,7 +41,10 @@ export function validateVault(value) {
       !Number.isFinite(Date.parse(note.updatedAt))
     )
       invalid();
-    if (note.content !== undefined && !validateContent(note.content)) invalid();
+    if (note.content !== undefined) {
+      const error = contentValidationError(note.content);
+      if (error) invalid(`Note ${value.notes.indexOf(note) + 1}: ${error}`);
+    }
   }
   for (const task of value.tasks) {
     checkId(task);
@@ -47,6 +52,17 @@ export function validateVault(value) {
       typeof task.text !== "string" ||
       !task.text.trim() ||
       typeof task.done !== "boolean"
+    )
+      invalid();
+  }
+  if (value.noteOrder !== undefined) {
+    const noteIds = new Set(value.notes.map((note) => note.id));
+    if (
+      !Array.isArray(value.noteOrder) ||
+      value.noteOrder.some(
+        (id) => typeof id !== "string" || !noteIds.has(id)
+      ) ||
+      new Set(value.noteOrder).size !== value.noteOrder.length
     )
       invalid();
   }
@@ -70,10 +86,33 @@ export class VaultStore {
     return this.generation !== this.savedGeneration;
   }
 
-  async load() {
+  async load({ skipUnchanged = false } = {}) {
     if (this.pending)
       throw new Error("Wait for the current save before reloading.");
     const generation = this.generation;
+    if (
+      skipUnchanged &&
+      this.revision !== null &&
+      !this.dirty &&
+      !this.conflict
+    ) {
+      const { data: latest, error } = await this.client
+        .from("notes_vaults")
+        .select("revision")
+        .eq("user_id", this.userId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (this.generation !== generation) return false;
+      if (
+        latest &&
+        (!Number.isSafeInteger(latest.revision) || latest.revision < 1)
+      )
+        throw new Error("Invalid cloud vault revision.");
+      if (latest?.revision === this.revision) {
+        this.onStatus("saved");
+        return false;
+      }
+    }
     const { data, error } = await this.client
       .from("notes_vaults")
       .select("data, revision")
