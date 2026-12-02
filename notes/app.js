@@ -1,16 +1,16 @@
-import { VaultStore } from "./vault.js?v=20261201-5";
+import { VaultStore } from "./vault.js?v=20261202-1";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261201-5";
-import { enableReordering } from "./reorder.js?v=20261201-5";
+} from "./organization.js?v=20261202-1";
+import { enableReordering } from "./reorder.js?v=20261202-1";
 import {
   contentFromText,
   contentText,
   isSafeLink,
   migrateLegacyTasks,
-} from "./content.js?v=20261201-5";
+} from "./content.js?v=20261202-1";
 
 const $ = (id) => document.getElementById(id);
 let client;
@@ -1336,9 +1336,11 @@ function isEditing() {
   return (
     reorderControllers.some((controller) => controller.busy) ||
     $("row-menu").matches(":popover-open") ||
+    $("colour-palette").matches(":popover-open") ||
     Boolean(document.querySelector("dialog[open]")) ||
-    ["note-title", "category-name"].includes(document.activeElement?.id) ||
-    $("editor").contains(document.activeElement)
+    (document.visibilityState === "visible" &&
+      (["note-title", "category-name"].includes(document.activeElement?.id) ||
+        $("editor").contains(document.activeElement)))
   );
 }
 
@@ -1350,6 +1352,9 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   if (document.visibilityState === "visible" && !isEditing()) loadCloud();
 }, 30000);
+setInterval(() => {
+  if (document.visibilityState === "hidden" && !isEditing()) loadCloud();
+}, 10 * 60 * 1000);
 
 async function init() {
   const config = window.NOTES_CONFIG;
