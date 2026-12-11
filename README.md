@@ -101,14 +101,20 @@ Drag folder/note rows to reorder on desktop, or hold the row itself to drag on t
 
 On mobile, the explorer is a drawer that closes when you select a note. Use the icon rail to reopen it or search. Editable fields use at least 16px text to avoid the small-text focus-zoom trigger, while pinch-to-zoom remains enabled. Sidebar open/closed state is preserved across layout changes.
 
-Changes autosave to the cloud after a short pause. Sync status and recovery controls appear in the workspace header. A bottom status bar shows the current note's body character count (spaces/newlines included, title excluded) and last-updated date/time; that timestamp is the edit time, not the cloud-save confirmation. There is no word counter or export/import feature. Offline or failed saves remain **in memory only**: keep the tab open and retry, or copy unsaved text somewhere safe before leaving. On a concurrent-device conflict, preserve your draft text before reloading the cloud copy; this is not real-time collaborative editing.
+The per-note storage implementation separates `SQLRepo`, `DeviceRepo`, `NotesManager` and `SyncCoordinator`. It needs the current `notes/supabase-v2.sql` migration **before deployment**; the live database is not changed by editing this repository. Opened note bodies load on demand, while incremental sync transfers metadata and changed notes rather than the whole vault. Explorer rows are paged in batches of 100.
+
+**Remember notes on this device** is on by default and stores opened content and pending edits in account-scoped IndexedDB; switch it off on shared devices for memory-only operation. Local saves precede debounced cloud writes, with 30-second foreground and best-effort 10-minute background checks. Explicit sign-out clears saved device data. Conflicting note drafts can be recovered as new copies without overwriting remote notes. Sync status distinguishes saved-on-device from synced-to-cloud; a bottom status bar shows the note's character count and edit time. Browser storage can be evicted and is not an encrypted backup. See [the Notes technical design](notes/DESIGN.md) for diagrams, schema, APIs, guarantees, limits and failure flows, and [setup/rollout instructions](notes/SETUP.md).
 
 ### Notes checks
 
 From the repository root:
 
 ```powershell
-node --test notes\vault.test.mjs notes\content.test.mjs notes\organization.test.mjs notes\theme.test.mjs
+Set-Location notes
+npm ci
+npm test
+npm run format:check
+npm run test:browser
 ```
 
 ## 🔧 Customization

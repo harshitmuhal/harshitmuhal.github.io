@@ -1,23 +1,37 @@
-import { VaultStore } from "./vault.js?v=20261209-1";
+import { SQLRepo } from "./sql-repo.js?v=20261211-1";
+import { DeviceRepo } from "./device-repo.js?v=20261211-1";
+import { NotesManager } from "./notes-manager.js?v=20261211-1";
+import { SyncCoordinator } from "./sync-coordinator.js?v=20261211-1";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261209-1";
-import { enableReordering } from "./reorder.js?v=20261209-1";
+} from "./organization.js?v=20261211-1";
+import { enableReordering } from "./reorder.js?v=20261211-1";
 import {
   contentFromText,
   contentText,
   isSafeLink,
-  migrateLegacyTasks,
-} from "./content.js?v=20261209-1";
+} from "./content.js?v=20261211-1";
 
 const $ = (id) => document.getElementById(id);
 let client;
 let store;
 let activeCategory = "all";
 let selectedNote = null;
-let saveTimer;
+let coordinator;
+let editorVersion = 0;
+let renderedNoteId;
+let renderedContent;
+let noteLimit = 100;
+let searchMatches = null;
+let searchVersion = 0;
+let searchTimer;
+let searchOffset = 0;
+let searchHasMore = false;
+let searchLoading = false;
+let signingOut = false;
+let pendingEditorDraft = null;
 let ready = false;
 let loading = false;
 let sessionVersion = 0;
@@ -204,7 +218,9 @@ function status(state) {
   const labels = {
     saved: "Synced to cloud",
     saving: "Saving...",
-    dirty: "Unsaved changes",
+    dirty: store?.device.remember
+      ? "Saved on device · awaiting sync"
+      : "Unsaved changes",
     error: "Sync failed",
     conflict: "Sync conflict",
   };
@@ -215,12 +231,12 @@ function status(state) {
 }
 
 async function save() {
-  clearTimeout(saveTimer);
   if (!store || !ready) return;
   const current = store;
   try {
+    await flushEditorDraft();
     await current.save();
-    if (store === current) clearError();
+    if (store === current && !current.conflict) clearError();
   } catch (error) {
     if (store === current)
       showError(
@@ -230,9 +246,46 @@ async function save() {
 }
 
 function changed() {
-  store.changed();
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 600);
+  coordinator?.edited();
+}
+
+async function flushEditorDraft() {
+  const draft = pendingEditorDraft;
+  if (!draft || draft.store !== store) return;
+  await draft.store.editNote(draft.id, draft.patch);
+  if (pendingEditorDraft === draft) pendingEditorDraft = null;
+}
+
+function saveEditorDraft(id, patch) {
+  pendingEditorDraft = {
+    store,
+    id,
+    patch: {
+      ...(pendingEditorDraft?.id === id && pendingEditorDraft.store === store
+        ? pendingEditorDraft.patch
+        : {}),
+      ...patch,
+    },
+  };
+  return flushEditorDraft();
+}
+
+async function action(work) {
+  try {
+    return await work();
+  } catch (error) {
+    status("error");
+    showError(error.message);
+  }
+}
+
+function refreshView() {
+  if (!store || !ready || isEditing()) return;
+  if (!store.data.categories.some((item) => item.id === activeCategory))
+    activeCategory = "all";
+  if (!store.data.notes.some((item) => item.id === selectedNote))
+    selectedNote = visibleNotes()[0]?.id || null;
+  render();
 }
 
 function note() {
@@ -244,7 +297,11 @@ function visibleNotes() {
   return orderedNotes(store.data).filter(
     (item) =>
       (activeCategory === "all" || item.categoryId === activeCategory) &&
-      (!query || `${item.title}\n${item.body}`.toLowerCase().includes(query))
+      (!query ||
+        searchMatches?.has(item.id) ||
+        `${item.title}\n${item.body || item.preview || ""}`
+          .toLowerCase()
+          .includes(query))
   );
 }
 
@@ -258,13 +315,8 @@ function announceMove(message) {
   $("reorder-status").textContent = message;
 }
 
-function applyOrder(kind, ids) {
-  if (kind === "folder") {
-    const folders = new Map(
-      store.data.categories.map((folder) => [folder.id, folder])
-    );
-    store.data.categories = ids.map((id) => folders.get(id));
-  } else store.data.noteOrder = ids;
+async function applyOrder(kind, ids) {
+  await store.reorder(kind, ids);
   changed();
   renderCategories();
   renderNotes();
@@ -375,27 +427,29 @@ for (const [button, direction] of [
   [$("row-move-up"), -1],
   [$("row-move-down"), 1],
 ]) {
-  button.addEventListener("click", () => {
-    const context = rowMenu;
-    closeRowMenu();
-    if (
-      !context ||
-      !ready ||
-      context.store !== store ||
-      $("search").value.trim()
-    )
-      return;
-    const ids = fullOrderIds(context.kind);
-    if (!moveInOrder(ids, context.id, direction, orderIds(context.kind)))
-      return;
-    applyOrder(context.kind, ids);
-    focusRow(context.kind, context.id);
-    announceMove(
-      `${context.kind === "folder" ? "Folder" : "Note"} moved ${
-        direction < 0 ? "up" : "down"
-      }.`
-    );
-  });
+  button.addEventListener("click", () =>
+    action(async () => {
+      const context = rowMenu;
+      closeRowMenu();
+      if (
+        !context ||
+        !ready ||
+        context.store !== store ||
+        $("search").value.trim()
+      )
+        return;
+      const ids = fullOrderIds(context.kind);
+      if (!moveInOrder(ids, context.id, direction, orderIds(context.kind)))
+        return;
+      await applyOrder(context.kind, ids);
+      focusRow(context.kind, context.id);
+      announceMove(
+        `${context.kind === "folder" ? "Folder" : "Note"} moved ${
+          direction < 0 ? "up" : "down"
+        }.`
+      );
+    })
+  );
 }
 $("row-rename").addEventListener("click", () => {
   const context = rowMenu;
@@ -415,26 +469,27 @@ const reorderControllers = ["folder", "note"].map((kind) =>
       closeRowMenu();
       return { store, generation: store.generation, ids: orderIds(kind) };
     },
-    onDrop: (id, targetId, after, context) => {
-      if (
-        store !== context.store ||
-        store.generation !== context.generation ||
-        JSON.stringify(orderIds(kind)) !== JSON.stringify(context.ids)
-      ) {
-        announceMove("The list changed. Move cancelled; try again.");
-        return;
-      }
-      const ids = fullOrderIds(kind);
-      if (insertInOrder(ids, id, targetId, after, context.ids)) {
-        applyOrder(kind, ids);
-        announceMove(
-          `${
-            kind === "folder" ? "Folder" : "Note"
-          } moved. Order will sync to the cloud.`
-        );
-      } else announceMove("Order unchanged.");
-      focusRow(kind, id);
-    },
+    onDrop: (id, targetId, after, context) =>
+      action(async () => {
+        if (
+          store !== context.store ||
+          store.generation !== context.generation ||
+          JSON.stringify(orderIds(kind)) !== JSON.stringify(context.ids)
+        ) {
+          announceMove("The list changed. Move cancelled; try again.");
+          return;
+        }
+        const ids = fullOrderIds(kind);
+        if (insertInOrder(ids, id, targetId, after, context.ids)) {
+          await applyOrder(kind, ids);
+          announceMove(
+            `${
+              kind === "folder" ? "Folder" : "Note"
+            } moved. Order will sync to the cloud.`
+          );
+        } else announceMove("Order unchanged.");
+        focusRow(kind, id);
+      }),
     announce: announceMove,
   })
 );
@@ -475,6 +530,7 @@ function renderCategories() {
         count
       );
       button.addEventListener("click", () => {
+        noteLimit = 100;
         activeCategory = category.id;
         selectedNote = visibleNotes()[0]?.id || null;
         render();
@@ -500,7 +556,9 @@ function renderCategories() {
 
 function updateNoteStatus() {
   const item = store && note();
-  const count = Array.from(item?.body || "").length;
+  const count = item?.loaded
+    ? Array.from(item.body).length
+    : item?.characterCount || 0;
   $("character-count").textContent = `${count.toLocaleString()} ${
     count === 1 ? "character" : "characters"
   }`;
@@ -527,7 +585,7 @@ function updateNoteCard(button, item) {
   button.title = item.title.trim() || "Untitled note";
   button.querySelector("strong").textContent = button.title;
   button.querySelector("small").textContent =
-    item.body.slice(0, 100) || "No content yet";
+    (item.body || item.preview || "").slice(0, 100) || "No content yet";
   const date = button.querySelector("time");
   date.dateTime = item.updatedAt;
   date.textContent = noteDateFormatter.format(new Date(item.updatedAt));
@@ -540,8 +598,10 @@ function renderNotes(updateOnly = false) {
   const rows = Array.from($("note-list").children);
   if (
     updateOnly &&
-    notes.length === rows.length &&
-    notes.every((item, index) => rows[index].dataset.itemId === item.id)
+    Math.min(notes.length, noteLimit) === rows.length &&
+    notes
+      .slice(0, noteLimit)
+      .every((item, index) => rows[index].dataset.itemId === item.id)
   ) {
     const row = rows.find((element) => element.dataset.itemId === selectedNote);
     if (row) {
@@ -563,7 +623,7 @@ function renderNotes(updateOnly = false) {
     : "No notes here yet. Create a note with +.";
   $("note-list").classList.toggle("show-previews", showPreviews);
   $("note-list").replaceChildren(
-    ...notes.map((item) => {
+    ...notes.slice(0, noteLimit).map((item) => {
       const button = document.createElement("button");
       button.className = `note-card${
         item.id === selectedNote ? " active" : ""
@@ -583,21 +643,59 @@ function renderNotes(updateOnly = false) {
       return organizeRow(button, item.id, "note", button.title, canMove);
     })
   );
+  $("load-more-notes").hidden = notes.length <= noteLimit && !searchHasMore;
+  $("load-more-notes").textContent = searchHasMore
+    ? "Show more search results"
+    : "Show more notes";
+  $("load-more-notes").disabled = searchLoading;
   updateNoteStatus();
 }
 
-function renderEditor() {
+async function renderEditor() {
+  const version = ++editorVersion;
+  const current = store;
+  const id = selectedNote;
   closeColourPalette();
-  const item = note();
+  let item = note();
   $("editor").hidden = !item;
   $("empty-editor").hidden = Boolean(item);
   $("note-title").value = item?.title || "";
   updateNoteLabel();
-  richEditor.setContents(
-    item?.content || contentFromText(item?.body || ""),
-    "silent"
-  );
-  richEditor.history.clear();
+  $("note-title").disabled = Boolean(item && !item.loaded);
+  $("note-category").disabled = Boolean(item && !item.loaded);
+  $("delete-note").disabled = Boolean(item && !item.loaded);
+  richEditor.enable(Boolean(item?.loaded));
+  $("editor").setAttribute("aria-busy", String(Boolean(item && !item.loaded)));
+  if (item && !item.loaded) {
+    richEditor.setContents([{ insert: "\n" }], "silent");
+    try {
+      item = await current.getNote(id);
+    } catch (error) {
+      if (current === store && version === editorVersion)
+        showError(error.message);
+      return;
+    }
+    if (current !== store || version !== editorVersion || selectedNote !== id)
+      return;
+    $("note-title").disabled = false;
+    $("note-category").disabled = false;
+    $("delete-note").disabled = false;
+    richEditor.enable(true);
+  }
+  $("editor").setAttribute("aria-busy", "false");
+  const content = item?.content || contentFromText(item?.body || "");
+  const renderKey = item?.content || item?.body || null;
+  if (
+    renderedNoteId !== id ||
+    (renderedContent !== renderKey &&
+      JSON.stringify(richEditor.getContents().ops) !==
+        JSON.stringify(content.ops))
+  ) {
+    richEditor.setContents(content, "silent");
+    richEditor.history.clear();
+  }
+  renderedNoteId = id;
+  renderedContent = renderKey;
   $("note-category").value = item?.categoryId || "inbox";
   decorateChecklist();
   updateNoteStatus();
@@ -952,11 +1050,12 @@ function initEditor() {
     decorateChecklist();
     const item = store && note();
     if (source !== "user" || !ready || !item) return;
-    item.content = structuredClone({ ops: richEditor.getContents().ops });
-    item.body = contentText(item.content);
-    item.updatedAt = new Date().toISOString();
-    changed();
-    renderNotes(true);
+    const content = structuredClone({ ops: richEditor.getContents().ops });
+    action(async () => {
+      await saveEditorDraft(item.id, { content, body: contentText(content) });
+      changed();
+      renderNotes(true);
+    });
   });
 }
 
@@ -971,33 +1070,21 @@ async function loadCloud(force = false) {
     !store ||
     loading ||
     store.pending ||
-    reorderControllers.some((controller) => controller.busy) ||
-    (!force && store.dirty)
+    reorderControllers.some((controller) => controller.busy)
   )
     return;
   loading = true;
   const current = store;
   try {
-    const loaded = await current.load({ skipUnchanged: !force });
+    if (force && current.dirty) await current.resolveConflicts(true);
+    else await current.load();
     if (current !== store) return;
-    if (!loaded) {
-      if (ready && !current.dirty && !current.conflict) {
-        clearError();
-        $("reload").hidden = true;
-      }
-      return;
-    }
     ready = true;
     document.querySelector(".content-grid").inert = false;
     $("new-note").disabled = false;
     $("quick-new-note").disabled = false;
     $("add-category").disabled = false;
     $("delete-category").disabled = false;
-    const migrated = migrateLegacyTasks(
-      current.data,
-      crypto.randomUUID(),
-      new Date().toISOString()
-    );
     if (
       !current.data.categories.some(
         (category) => category.id === activeCategory
@@ -1007,15 +1094,27 @@ async function loadCloud(force = false) {
     if (!current.data.notes.some((item) => item.id === selectedNote))
       selectedNote = visibleNotes()[0]?.id || null;
     render();
-    clearError();
-    $("reload").hidden = true;
-    if (migrated) changed();
+    if (!current.conflict) clearError();
+    $("reload").hidden = !current.conflict;
   } catch (error) {
     if (current !== store) return;
-    showError(`Could not load cloud notes: ${error.message}`);
+    showError(`Could not sync cloud notes: ${error.message}`);
     $("sync-status").textContent = "Could not load vault";
     $("sync-status").dataset.state = "error";
-    $("reload").hidden = false;
+    $("retry").hidden = false;
+    if (current.state.initialized) {
+      ready = true;
+      document.querySelector(".content-grid").inert = false;
+      for (const id of [
+        "new-note",
+        "quick-new-note",
+        "add-category",
+        "delete-category",
+      ])
+        $(id).disabled = false;
+      selectedNote ||= visibleNotes()[0]?.id || null;
+      render();
+    }
   } finally {
     if (current === store) loading = false;
   }
@@ -1026,13 +1125,29 @@ async function applySession(session) {
   const version = ++sessionVersion;
   closeRowMenu();
   reorderControllers.forEach((controller) => controller.cancel());
-  clearTimeout(saveTimer);
+  coordinator?.stop();
+  const previous = store;
   store = null;
+  previous
+    ?.close()
+    .catch((error) =>
+      console.error("Could not close the previous Notes device store.", error)
+    );
   ready = false;
   loading = false;
   selectedNote = null;
+  renderedNoteId = null;
+  renderedContent = null;
+  pendingEditorDraft = null;
+  editorVersion++;
   activeCategory = "all";
   $("search").value = "";
+  searchMatches = null;
+  searchHasMore = false;
+  searchLoading = false;
+  searchOffset = 0;
+  clearTimeout(searchTimer);
+  searchVersion++;
   richEditor.setContents([{ insert: "\n" }], "silent");
   richEditor.history.clear();
   $("note-tab-title").textContent = "No note open";
@@ -1045,8 +1160,41 @@ async function applySession(session) {
   $("workspace").hidden = true;
   $("auth-screen").hidden = false;
   if (!session) return;
-  store = new VaultStore(client, session.user.id, (state) => {
-    if (version === sessionVersion) status(state);
+  const remember = $("remember-notes").checked;
+  const namespace = `${new URL(window.NOTES_CONFIG.supabaseUrl).hostname}-${
+    session.user.id
+  }`;
+  store = new NotesManager({
+    repo: new SQLRepo(client),
+    device: new DeviceRepo(namespace, { remember }),
+    userId: session.user.id,
+    onStatus: (state, error) => {
+      if (version !== sessionVersion) return;
+      status(state);
+      if (error) showError(error.message);
+      if (state === "conflict")
+        showError(
+          "Some changes conflict with another device. Local drafts are preserved. Use Resolve conflicts; unrelated notes can still sync."
+        );
+    },
+  });
+  try {
+    await store.open();
+  } catch (error) {
+    if (version === sessionVersion)
+      $("auth-status").textContent = error.message;
+    return;
+  }
+  if (version !== sessionVersion) return;
+  coordinator = new SyncCoordinator(store, {
+    beforeSync: flushEditorDraft,
+    canRefresh: () => !isEditing(),
+    onError: (error) => {
+      if (version === sessionVersion) showError(error.message);
+    },
+    onRefresh: () => {
+      if (version === sessionVersion) refreshView();
+    },
   });
   render();
   $("workspace").hidden = false;
@@ -1059,7 +1207,21 @@ async function applySession(session) {
   $("delete-category").disabled = true;
   $("sync-status").textContent = "Loading...";
   $("sync-status").dataset.state = "loading";
+  if (store.state.initialized && store.data.categories.length) {
+    ready = true;
+    document.querySelector(".content-grid").inert = false;
+    for (const id of [
+      "new-note",
+      "quick-new-note",
+      "add-category",
+      "delete-category",
+    ])
+      $(id).disabled = false;
+    selectedNote = visibleNotes()[0]?.id || null;
+    render();
+  }
   await loadCloud();
+  if (version === sessionVersion) coordinator.start();
 }
 
 function setAuthBusy(busy) {
@@ -1111,72 +1273,129 @@ $("login-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("new-note").addEventListener("click", () => {
-  if (!ready) return;
-  const item = {
-    id: crypto.randomUUID(),
-    categoryId: activeCategory === "all" ? "inbox" : activeCategory,
-    title: "",
-    body: "",
-    updatedAt: new Date().toISOString(),
-  };
-  store.data.notes.unshift(item);
-  selectedNote = item.id;
-  $("search").value = "";
-  changed();
-  render();
-  if (mobileLayout.matches) setSidebarOpen(false);
-  $("note-title").focus();
-});
+$("new-note").addEventListener("click", () =>
+  action(async () => {
+    if (!ready) return;
+    selectedNote = await store.createNote(
+      activeCategory === "all" ? "inbox" : activeCategory
+    );
+    $("search").value = "";
+    searchMatches = null;
+    searchHasMore = false;
+    searchLoading = false;
+    searchVersion++;
+    changed();
+    render();
+    if (mobileLayout.matches) setSidebarOpen(false);
+    $("note-title").focus();
+  })
+);
 
 $("note-title").addEventListener("input", () => {
+  const title = $("note-title").value;
   const item = note();
   if (!ready || !item) return;
-  item.title = $("note-title").value;
-  updateNoteLabel();
-  item.updatedAt = new Date().toISOString();
-  changed();
-  renderNotes(true);
+  action(async () => {
+    await saveEditorDraft(item.id, { title });
+    updateNoteLabel();
+    changed();
+    renderNotes(true);
+  });
 });
 
-$("note-category").addEventListener("change", () => {
-  const item = note();
-  if (!ready || !item) return;
-  item.categoryId = $("note-category").value;
-  item.updatedAt = new Date().toISOString();
-  activeCategory = item.categoryId;
-  changed();
-  render();
-});
+$("note-category").addEventListener("change", () =>
+  action(async () => {
+    const item = note();
+    if (!ready || !item) return;
+    const categoryId = $("note-category").value;
+    await store.editNote(item.id, { categoryId });
+    activeCategory = categoryId;
+    changed();
+    render();
+  })
+);
 
-$("delete-note").addEventListener("click", async () => {
-  if (!ready || !note()) return;
-  const current = store;
-  const noteId = selectedNote;
-  if (
-    !(await confirmAction(
-      "Delete note?",
-      `Delete “${
-        note().title.trim() || "Untitled note"
-      }”? This cannot be undone.`,
-      "Delete note"
-    )) ||
-    !ready ||
-    store !== current
-  )
-    return;
-  store.data.notes = store.data.notes.filter((item) => item.id !== noteId);
-  if (store.data.noteOrder)
-    store.data.noteOrder = store.data.noteOrder.filter((id) => id !== noteId);
-  selectedNote = visibleNotes()[0]?.id || null;
-  changed();
-  render();
-});
+$("delete-note").addEventListener("click", () =>
+  action(async () => {
+    if (!ready || !note()) return;
+    const current = store;
+    const noteId = selectedNote;
+    if (
+      !(await confirmAction(
+        "Delete note?",
+        `Delete “${
+          note().title.trim() || "Untitled note"
+        }”? This cannot be undone.`,
+        "Delete note"
+      )) ||
+      !ready ||
+      store !== current
+    )
+      return;
+    await store.deleteNote(noteId);
+    selectedNote = visibleNotes()[0]?.id || null;
+    changed();
+    render();
+  })
+);
 
 $("search").addEventListener("input", () => {
+  noteLimit = 100;
+  searchMatches = null;
+  searchOffset = 0;
+  searchHasMore = false;
+  searchLoading = false;
+  const version = ++searchVersion;
+  clearTimeout(searchTimer);
   if (ready) {
     renderCategories();
     renderNotes();
+  }
+  const query = $("search").value.trim();
+  if (ready && query) {
+    const current = store;
+    searchTimer = setTimeout(
+      () =>
+        action(async () => {
+          const matches = new Set();
+          const page = await current.search(query, 0);
+          if (version !== searchVersion || current !== store) return;
+          for (const item of page) matches.add(item.id);
+          searchOffset = page.length;
+          searchHasMore = page.length === 100;
+          searchMatches = matches;
+          renderNotes();
+        }),
+      250
+    );
+  }
+});
+$("load-more-notes").addEventListener("click", () => {
+  if (searchLoading) return;
+  noteLimit += 100;
+  renderNotes();
+  if (searchHasMore) {
+    searchLoading = true;
+    $("load-more-notes").disabled = true;
+    const query = $("search").value.trim(),
+      version = searchVersion,
+      current = store;
+    action(async () => {
+      let page;
+      try {
+        page = await current.search(query, searchOffset);
+      } finally {
+        if (version === searchVersion) {
+          searchLoading = false;
+          $("load-more-notes").disabled = false;
+        }
+      }
+      if (version !== searchVersion || store !== current) return;
+      for (const item of page) searchMatches.add(item.id);
+      searchOffset += page.length;
+      searchHasMore = page.length === 100;
+      renderNotes();
+    });
   }
 });
 $("toggle-previews").addEventListener("click", () => {
@@ -1213,88 +1432,88 @@ $("category-dialog").addEventListener("close", () => {
 });
 $("category-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!ready) return;
-  const name = $("category-name").value.trim();
-  if (
-    editingFolder &&
-    (editingFolder.store !== store ||
-      !store.data.categories.some((folder) => folder.id === editingFolder.id))
-  ) {
-    $("category-error").textContent =
-      "This folder changed. Cancel and try again.";
-    return;
-  }
-  if (
-    !name ||
-    store.data.categories.some(
-      (category) =>
-        category.id !== editingFolder?.id &&
-        category.name.toLowerCase() === name.toLowerCase()
-    ) ||
-    name.toLowerCase() === "all notes"
-  ) {
-    $("category-error").textContent = "Enter a unique, non-empty folder name.";
-    return;
-  }
-  if (editingFolder) {
-    store.data.categories.find(
-      (folder) => folder.id === editingFolder.id
-    ).name = name;
-  } else {
-    activeCategory = crypto.randomUUID();
-    store.data.categories.push({ id: activeCategory, name });
-    selectedNote = null;
-  }
-  changed();
-  if (editingFolder) {
-    renderCategories();
-    renderNotes();
-    updateNoteLabel();
-  } else render();
-  $("category-dialog").close();
+  action(async () => {
+    if (!ready) return;
+    const name = $("category-name").value.trim();
+    if (
+      editingFolder &&
+      (editingFolder.store !== store ||
+        !store.data.categories.some((folder) => folder.id === editingFolder.id))
+    ) {
+      $("category-error").textContent =
+        "This folder changed. Cancel and try again.";
+      return;
+    }
+    if (
+      !name ||
+      store.data.categories.some(
+        (category) =>
+          category.id !== editingFolder?.id &&
+          category.name.toLowerCase() === name.toLowerCase()
+      ) ||
+      name.toLowerCase() === "all notes"
+    ) {
+      $("category-error").textContent =
+        "Enter a unique, non-empty folder name.";
+      return;
+    }
+    if (editingFolder) {
+      await store.saveFolder(editingFolder.id, name);
+    } else {
+      activeCategory = crypto.randomUUID();
+      await store.saveFolder(activeCategory, name);
+      selectedNote = null;
+    }
+    changed();
+    if (editingFolder) {
+      renderCategories();
+      renderNotes();
+      updateNoteLabel();
+    } else render();
+    $("category-dialog").close();
+  });
 });
-$("delete-category").addEventListener("click", async () => {
-  if (!ready || ["all", "inbox"].includes(activeCategory)) return;
-  const current = store;
-  const categoryId = activeCategory;
-  const folder = store.data.categories.find(
-    (category) => category.id === categoryId
-  );
-  if (
-    !(await confirmAction(
-      "Delete folder?",
-      `Delete “${folder.name}”? Its notes will move to Inbox, not be deleted.`,
-      "Delete folder"
-    )) ||
-    !ready ||
-    store !== current
-  )
-    return;
-  for (const item of store.data.notes)
-    if (item.categoryId === categoryId) item.categoryId = "inbox";
-  store.data.categories = store.data.categories.filter(
-    (category) => category.id !== categoryId
-  );
-  activeCategory = "inbox";
-  changed();
-  render();
-});
+$("delete-category").addEventListener("click", () =>
+  action(async () => {
+    if (!ready || ["all", "inbox"].includes(activeCategory)) return;
+    const current = store;
+    const categoryId = activeCategory;
+    const folder = store.data.categories.find(
+      (category) => category.id === categoryId
+    );
+    if (
+      !(await confirmAction(
+        "Delete folder?",
+        `Delete “${folder.name}”? Its notes will move to Inbox, not be deleted.`,
+        "Delete folder"
+      )) ||
+      !ready ||
+      store !== current
+    )
+      return;
+    await store.deleteFolder(categoryId);
+    activeCategory = "inbox";
+    changed();
+    render();
+  })
+);
 
-$("retry").addEventListener("click", save);
+$("retry").addEventListener("click", () =>
+  ready ? coordinator.run() : loadCloud()
+);
 $("reload").addEventListener("click", async () => {
   const current = store;
   const generation = store?.generation;
   if (
     store?.dirty &&
     !(await confirmAction(
-      "Reload cloud copy?",
-      "This discards your unsaved draft. Copy unsaved text somewhere safe first if you want to keep your changes.",
-      "Discard and reload"
+      "Recover local notes?",
+      "Local note drafts will be preserved as new recovered copies. Pending folder, delete and ordering actions will be replaced by cloud state. The original cloud notes will not be overwritten.",
+      "Recover copies and sync"
     ))
   )
     return;
   if (store !== current || store?.generation !== generation) return;
-  clearTimeout(saveTimer);
   loadCloud(true);
 });
 $("sign-out").addEventListener("click", async () => {
@@ -1311,26 +1530,40 @@ $("sign-out").addEventListener("click", async () => {
   )
     return;
   if (store !== current || store?.generation !== generation) return;
-  clearTimeout(saveTimer);
+  let signedOut = false;
   try {
+    coordinator?.stop();
+    signingOut = true;
+    const localStore = store;
     const { error } = await client.auth.signOut();
     if (error) throw error;
+    signedOut = true;
+    if (localStore) {
+      await localStore.tail;
+      await localStore.clearDevice();
+    }
     await applySession(null);
     $("auth-status").textContent = "Signed out.";
   } catch (error) {
-    showError(`Could not sign out: ${error.message}`);
+    if (signedOut) {
+      await applySession(null);
+      $(
+        "auth-status"
+      ).textContent = `Signed out, but saved device data could not be cleared: ${error.message}. Clear this site's storage on a shared device.`;
+    } else {
+      coordinator?.start();
+      showError(`Could not sign out: ${error.message}`);
+    }
+  } finally {
+    signingOut = false;
   }
 });
 
 window.addEventListener("beforeunload", (event) => {
-  if (store?.dirty) {
+  if (store?.dirty || pendingEditorDraft?.store === store) {
     event.preventDefault();
     event.returnValue = "";
   }
-});
-window.addEventListener("online", () => {
-  if (store?.dirty) save();
-  else loadCloud();
 });
 function isEditing() {
   return (
@@ -1344,17 +1577,26 @@ function isEditing() {
   );
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") {
-    if (store?.dirty) save();
-  } else if (!isEditing()) loadCloud();
+document.addEventListener("focusout", () => setTimeout(refreshView, 0));
+
+try {
+  $("remember-notes").checked =
+    localStorage.getItem("hm-notes-remember") !== "false";
+} catch (error) {
+  console.warn("Could not read the Notes device preference.", error);
+}
+$("remember-notes").addEventListener("change", () => {
+  try {
+    localStorage.setItem(
+      "hm-notes-remember",
+      String($("remember-notes").checked)
+    );
+  } catch (error) {
+    $(
+      "auth-status"
+    ).textContent = `Could not remember this preference: ${error.message}`;
+  }
 });
-setInterval(() => {
-  if (document.visibilityState === "visible" && !isEditing()) loadCloud();
-}, 30000);
-setInterval(() => {
-  if (document.visibilityState === "hidden" && !isEditing()) loadCloud();
-}, 10 * 60 * 1000);
 
 async function init() {
   const config = window.NOTES_CONFIG;
@@ -1378,7 +1620,7 @@ async function init() {
       config.supabaseKey
     );
     client.auth.onAuthStateChange((event, session) => {
-      if (event !== "INITIAL_SESSION")
+      if (event !== "INITIAL_SESSION" && !signingOut)
         setTimeout(() => applySession(session), 0);
     });
     const { data, error } = await client.auth.getSession();

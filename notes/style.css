@@ -1231,6 +1231,20 @@ dialog label {
   font-size: 12px;
   line-height: 1.6;
 }
+.remember-device {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 8px;
+  font-size: 13px;
+}
+.remember-device input {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
 @media (max-width: 820px) {
   .auth-screen {
     padding: 20px 20px 40px;

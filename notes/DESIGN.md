@@ -1,0 +1,249 @@
+# Notes: technical architecture
+
+## Scope and design goals
+
+Notes is a static browser application with a layered application model, per-note PostgreSQL persistence, a durable local outbox and incremental synchronization. Supabase provides authentication and the database API; IndexedDB provides account-scoped device persistence.
+
+Goals: bound content transfer to the note being opened/edited; preserve rich content and organization; survive cloud failures and lost acknowledgements; recover committed local drafts after reload; isolate users and devices; avoid silent last-write-wins; keep the existing static GitHub Pages deployment. No application server or service-role key is added.
+
+Non-goals: simultaneous collaborative editing/CRDT merging, end-to-end encryption, biometric sign-in, a new session timeout, a full offline service worker, or guaranteed background execution after the browser is suspended/closed.
+
+## Components and dependency direction
+
+```mermaid
+flowchart TD
+  UI[app.js: DOM, Quill, dialogs, auth lifecycle] --> NM[NotesManager: use cases and materialized view]
+  UI --> SC[SyncCoordinator: scheduling and retry]
+  SC --> NM
+  NM --> DR[DeviceRepo: IndexedDB or explicit memory mode]
+  NM --> SQL[SQLRepo: database gateway]
+  SQL --> SB[Supabase Auth + PostgREST RPC]
+  SB --> PG[(PostgreSQL: owner RLS, CAS, receipts)]
+  DR --> IDB[(Per-project, per-account IndexedDB)]
+```
+
+| Component | Responsibilities | Must not do |
+| --- | --- | --- |
+| `app.js` | Render views, route user commands, protect async selections, Quill formatting, login/logout, visible recovery messages | Call database tables/RPCs or mutate manager records directly |
+| `NotesManager` | Create/edit/delete/reorder use cases; coalesce causal outbox entries; project server records plus pending local intent; load content lazily; reconcile acknowledgements, changes and conflicts | Access DOM or Supabase transport directly |
+| `SQLRepo` | Sole Supabase database boundary; named RPC/query parameters; typed errors; content/protocol checks; 20-second transport deadlines when supported by the Supabase query builder | Own UI state or silently substitute empty data on failure |
+| `DeviceRepo` | Atomic local records/outbox/cursor commits; database lifecycle; explicit account cache clearing | Make network requests or decide conflict policy |
+| `SyncCoordinator` | 600ms debounced push; periodic foreground/background sync; reconnect/visibility triggers; capped exponential retry with jitter; stop/session lifecycle | Perform database operations itself |
+| `content.js` | Rich-text whitelist, plain-text projection, legacy text conversion | Accept arbitrary HTML/embeds |
+| `organization.js`, `reorder.js` | Ordering helpers and pointer/keyboard UX | Persist to cloud directly |
+| `errors.js` | Typed application errors and PostgreSQL/PostgREST mapping | Hide errors |
+| `vault.js` | Retained legacy implementation and regression coverage for the pre-cutover format | Be imported by the new runtime |
+
+Repositories are injected into the manager; clocks/events are injected into the coordinator. This is a repository/service/controller design, not an ORM or an inheritance hierarchy. Runtime modules are plain ES modules; dev dependencies are confined to tests/formatting.
+
+## Data model
+
+```mermaid
+erDiagram
+  AUTH_USERS ||--o| NOTE_SYNC_STATE : owns
+  AUTH_USERS ||--o| NOTES_VAULTS : legacy_snapshot
+  NOTE_SYNC_STATE ||--o{ NOTE_FOLDERS : owns
+  NOTE_SYNC_STATE ||--o{ NOTES : owns
+  NOTE_SYNC_STATE ||--o{ NOTE_OPERATION_RECEIPTS : owns
+  NOTE_FOLDERS ||--o{ NOTES : contains
+  NOTE_SYNC_STATE {
+    uuid user_id PK
+    bigint revision
+    boolean initialized
+    integer legacy_revision
+    timestamptz initialized_at
+  }
+  NOTE_FOLDERS {
+    uuid user_id PK
+    text id PK
+    text name
+    bigint sort_key
+    bigint revision
+    timestamptz changed_at
+    timestamptz deleted_at
+  }
+  NOTES {
+    uuid user_id PK
+    text id PK
+    text folder_id FK
+    text title
+    text body
+    jsonb content
+    bigint sort_key
+    timestamptz updated_at
+    bigint revision
+    timestamptz changed_at
+    timestamptz deleted_at
+    text preview
+    integer character_count
+  }
+  NOTE_OPERATION_RECEIPTS {
+    uuid user_id PK
+    uuid operation_id PK
+    text request_hash
+    jsonb response
+    timestamptz created_at
+  }
+```
+
+- Keys are composite `(user_id, id)` so one account cannot reference another account's folder. Entity IDs are text to preserve existing IDs, including `inbox`; new IDs are random UUID strings.
+- `content` is Quill Delta JSON or SQL `NULL` for an unmigrated plain-text note. `body` is its searchable plain text; the required final Quill newline is omitted. Client validation checks the supported formats; the write RPC checks that the body matches string inserts. No executable HTML is stored or evaluated by the editor.
+- `preview` (first 100 text characters) and `character_count` are stored generated columns. Metadata fetches exclude full `body`/`content`.
+- `updated_at` is the note's edit time (server time on cloud saves); migrated timestamps are preserved. Pending local edits show their device timestamp until acknowledged. `changed_at` is server mutation time. **Neither timestamp is a sync cursor.**
+- Each successful row mutation obtains a revision by locking/updating its owner's `note_sync_state` row. This serializes commits per account, not across all accounts. A bare global sequence would allow a later commit to pass an earlier uncommitted revision and lose changes during polling.
+- `sort_key = NULL` on notes means unpositioned/newest-first, ahead of manually positioned notes. Folders always have a rank. The client sends only changed ranks, in batches of at most 5,000; a large reorder is not atomic across batches. Normal note saves do not upload the ordering list.
+- Soft deletion retains tombstones. Folder deletion transactionally marks the folder deleted and moves its live notes to Inbox. Inbox cannot be renamed or deleted.
+- Indexes cover owner/revision, owner/folder/order, owner/global order (explicit `NULLS FIRST`), and a `pg_trgm` GIN expression for literal, case-insensitive substring search. `%`, `_`, and backslashes in queries are escaped, not treated as wildcards.
+
+## Database API
+
+All calls use a normal authenticated Supabase browser client. RLS limits reads to `auth.uid()`. There are **no browser write grants on tables**. Mutation RPCs derive ownership from `auth.uid()`; they never accept a caller-supplied owner ID. Internal helpers have an empty `search_path`, fully qualified object references, and no client EXECUTE privileges.
+
+| Public endpoint | Input | Result / behavior |
+| --- | --- | --- |
+| `notes_storage_status()` | none | `{apiVersion: 2, initialized}`; checks compatibility before cutover |
+| `notes_initialize()` | none | `{revision, legacyRevision}`; idempotent, transactional migration of the signed-in account |
+| `notes_get_changes(p_after, p_limit)` | nonnegative cursor, page size 1–500 (client uses 200) | `{changes, cursor, hasMore}`; metadata and tombstones only |
+| `notes_apply(p_operation)` | `{id: UUID, kind, args}` | `{records: [affected metadata...]}`; idempotent mutation receipt |
+| `notes_search(p_query, p_limit, p_offset)` | literal substring <=500 chars; limit <=200 | Metadata-only search hits, ordered by latest edit then ID |
+| `notes` table SELECT | `id` and `deleted_at IS NULL`, under RLS | One complete note body/content on demand |
+
+Mutation operation contracts:
+
+| `kind` | `args` |
+| --- | --- |
+| `saveNote` | `id, revision, folderId, title, body, content` |
+| `deleteNote` | `id, revision` |
+| `saveFolder` | `id, revision, name, sortKey` |
+| `deleteFolder` | `id, revision` |
+| `reorderNotes`, `reorderFolders` | `items: [{id, revision, sortKey}]` |
+
+`revision: 0` means create, never overwrite. All edits/deletes/reorders use compare-and-swap against the expected per-record revision. A stale record raises `40001`. Missing folders (`23503`), duplicate names (`23505`), and invalid operations remain explicit failures. Helper functions `notes_save`, `notes_delete`, `note_folders_save`, `note_folders_delete`, `notes_reorder` implement mutations but are **not directly executable by authenticated clients**; they are called inside `notes_apply`.
+
+The immutable operation UUID is persisted **before** transmission. `notes_apply` locks the owner, checks `(user_id, operation_id)`, verifies a SHA-256 fingerprint of the complete operation, and either returns the stored acknowledgement or performs the mutation and saves its receipt in the same transaction. Reusing an ID with different arguments is rejected. This makes a retry after a lost HTTP response safe. Reorder acknowledgements include every changed revision; folder-deletion acknowledgements also include moved notes. Acknowledgements never advance the pull cursor.
+
+## Local data and durability
+
+Remembering notes is **on by default**, with a sign-in checkbox to opt out. The preference is in localStorage. Actual note content is not put in localStorage: it lives in an IndexedDB database named from the Supabase project hostname and authenticated user ID. No access tokens are copied into this database.
+
+| IndexedDB store | Contents |
+| --- | --- |
+| `state` | `cursor`, `sequence`, `initialized`, `hasMore`, cache `epoch` |
+| `records` | Server metadata keyed by `kind:id`, plus bodies for opened notes |
+| `operations` | FIFO intent log: UUID, kind, arguments, sequence, local timestamp, attempted/conflict flags |
+
+The visible model is **server records + pending local intent**, not a mutable copy of every remote note. Metadata changes can therefore be applied while keeping a local draft intact. New remote note revisions invalidate clean cached bodies. Tombstones remove clean entries from the visible projection, not from the change history.
+
+Local changes are committed before reporting “Saved on device · awaiting sync.” Contiguous unattempted saves to the same entity are coalesced only at the queue tail, so creating a folder remains before a dependent note move. An attempted operation is immutable; further typing goes into a subsequent operation. Cloud acknowledgements rebase only not-yet-attempted dependent operations onto revisions produced by that acknowledged mutation.
+
+Two locks serve different purposes:
+
+- A short per-account local Web Lock protects IndexedDB commits and the materialized view. A sequence check reloads changes made by another tab. BroadcastChannel signals cache updates.
+- A separate per-account sync Web Lock allows only one tab to transmit the outbox at a time. **No network request holds the local lock.** Typing remains durably persistable during a stalled upload/download.
+
+The current browser must support secure-context IndexedDB and Web Locks for remembered mode. If storage is unavailable or full, show an explicit error and keep the editor text in memory; do not claim it was saved. The latest editor snapshot is retained in memory for retry, and navigation warns while local work is outstanding. Memory-only mode is an explicit opt-out, not a silent fallback. Browser storage can still be evicted, cleared by the user, or lost with the device; it is not a backup. A complete first visit or fully offline page-shell launch is not guaranteed. Only previously opened bodies are available offline.
+
+Private notes in IndexedDB are not application-encrypted. Same-origin JavaScript and someone with access to the browser profile can read them. Explicit sign-out confirms before discarding pending changes and clears that account's device stores. Clearing rotates the cache epoch; older tabs reject further local writes or acknowledgements rather than repopulating cleared data. Authentication expiry retains drafts for the same account to recover after reauthentication; it does not erase pending work. Other accounts use separate databases and cannot receive the previous account's in-memory view.
+
+## Flows
+
+### Startup / migration / lazy load
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant M as NotesManager
+  participant D as DeviceRepo
+  participant R as SQLRepo
+  participant P as PostgreSQL
+  UI->>M: open authenticated account
+  M->>D: restore metadata, opened bodies, outbox, cursor
+  D-->>UI: cached view available
+  M->>R: check API / initialize if needed
+  R->>P: lock legacy row; copy latest vault once
+  P->>P: retain legacy snapshot; guard old writes
+  M->>R: changes(cursor, 200)
+  M->>D: atomically persist page + cursor
+  M-->>UI: first metadata page
+  Note over M,R: Remaining pages catch up in background
+  UI->>M: open selected note
+  M->>R: fetch body only if not cached
+  M->>D: cache validated body
+  M-->>UI: Quill content; stale-selection guard
+```
+
+### Edit / outbox / cloud acknowledgement
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant M as NotesManager
+  participant D as IndexedDB
+  participant R as SQLRepo
+  participant P as PostgreSQL
+  UI->>M: edit note
+  M->>D: atomic durable operation commit
+  M-->>UI: saved on device, awaiting cloud
+  Note over M,R: Autosave debounce 600 ms
+  M->>D: mark operation attempted (immutable)
+  M->>R: apply(operation UUID, expected revision)
+  R->>P: lock owner; receipt lookup; CAS mutation
+  P->>P: commit mutation + receipt together
+  P-->>M: affected metadata/revisions
+  M->>D: ack records + rebase queued successors + remove op
+  Note over M,P: Lost reply? Replay same UUID and payload
+  M->>R: pull metadata since durable cursor
+  M->>D: page + cursor in same transaction
+```
+
+### Conflict / failure handling
+
+```mermaid
+flowchart TD
+  SEND[Send durable operation] --> RESULT{Result}
+  RESULT -->|acknowledged or receipt replay| COMMIT[Persist ack and remove operation]
+  RESULT -->|network or timeout| RETRY[Keep attempted operation; retry with backoff]
+  RESULT -->|stale revision or invalid dependency| BLOCK[Persist per-entity conflict]
+  BLOCK --> INDEPENDENT[Continue unrelated operations]
+  BLOCK --> USER[User resolves affected draft chain]
+  USER --> COPY[Recover note drafts under new IDs]
+  USER --> CLOUD[Use cloud for affected folder/delete/order intent]
+  COPY --> COMMITLOCAL[Atomically replace affected operations]
+  CLOUD --> COMMITLOCAL
+```
+
+Conflicts do not overwrite remote content automatically. The UI offers recovery as **new note copies**, leaving the original remote notes untouched. Only conflicted operations and their transitive dependents are replaced; unrelated pending operations are retained. The confirmation explicitly explains that affected folder/delete/order actions use cloud state. Draft replacement and outbox removal are one local transaction, not a delete-then-copy crash window.
+
+## Sync schedule and bounds
+
+- Autosave attempts after 600ms without a new edit; local persistence occurs earlier.
+- Visible tab: check every 30 seconds; avoid idle editor refresh while the user is editing.
+- Hidden tab: best-effort every 10 minutes, with dialogs, palettes and drag interactions protected by the UI guard.
+- Reconnect: retry pending work / catch up. Hiding a tab flushes dirty work; returning checks for updates when safe.
+- Initial metadata transfer: one 200-record page makes the app usable, then background catch-up. Later cycles process at most 50 pages/200 operations before yielding; further work remains durably queued. Bodies are fetched only on open. Explorer DOM starts at 100 rows, with **Show more notes** adding 100 at a time.
+- Recoverable failures: exponential retry from roughly 2 seconds to 60 seconds plus up to 25% jitter. Schema/session/permission failures pause scheduled retry rather than looping forever. Existing UI retry remains explicit.
+- HTTP cancellation is requested after 20 seconds for Supabase builders that support AbortSignal. Browser suspension can delay timers; polling cannot run with a closed page/browser and is not an authentication/session lifetime policy.
+
+## Consistency and retention invariants
+
+| Invariant | Mechanism |
+| --- | --- |
+| A stale device cannot overwrite a newer record silently | Per-record compare-and-swap revisions |
+| A committed write can be retried after a lost response | Immutable operation UUID, request fingerprint and transactional receipt |
+| A durable cursor cannot skip unapplied records | Metadata page and cursor committed in the same IndexedDB transaction |
+| Slow cloud requests cannot block local draft persistence | Separate network and local-durability locks |
+| Conflict recovery cannot lose a draft between deletion and copying | Atomic outbox replacement for the affected dependency chain |
+| Cleared device data cannot be restored by a stale tab's acknowledgement | Cache epoch validation |
+| Account data cannot cross user boundaries | Composite ownership keys, database RLS and separate device namespaces |
+
+Tombstones and operation receipts have no automatic expiry. Removing either without a retry horizon and client rebootstrap protocol would invalidate incremental-sync or idempotency guarantees. A future compaction design must identify clients whose cursors/operations are too old and require an explicit full resync.
+
+The legacy `notes_vaults` row is a cutover snapshot, not a live mirror. Initialization preserves note IDs, rich deltas, plain notes, tasks, ordering and timestamps transactionally, then rejects legacy writes for that account. Later per-note edits are authoritative only in the new tables and pending device operations.
+
+## Scalability and tradeoffs
+
+This is a single-user-per-vault design: writes serialize per account, while unrelated accounts proceed independently. Note bodies transfer only on open or edit; synchronization transfers changed metadata rather than complete vaults.
+
+A first catch-up eventually downloads all metadata, and the in-memory view grows with the note count. View sorting requires O(N log N) work; broad searches can return many IDs. A large manual reorder may rebalance many ranks, and a large folder deletion moves all children in one transaction. These are explicit scale boundaries, not claims of unlimited throughput.
+
+Further scaling can introduce server-paged metadata with stable keyset cursors, sparse-rank rebalancing and cursor-aware compaction. These extensions must preserve the consistency invariants above. In particular, compaction must not silently discard changes needed by sleeping clients, and rebalancing must retain revision conflict detection.

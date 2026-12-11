@@ -1,4 +1,15 @@
 {
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "test:browser": "node browser-check.mjs",
+    "format:check": "prettier --check *.js *.mjs index.html style.css"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.14",
+    "fake-indexeddb": "6.2.4",
+    "playwright": "1.58.2",
+    "prettier": "2.8.8"
+  }
 }

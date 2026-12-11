@@ -12,15 +12,19 @@
     <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
     <script src="/notes/theme.js"></script>
     <link rel="stylesheet" href="/notes/vendor/quill-2.0.3/quill.core.css" />
-    <link rel="stylesheet" href="/notes/style.css?v=20261209-1" />
-    <link rel="modulepreload" href="/notes/vault.js?v=20261209-1" />
-    <link rel="modulepreload" href="/notes/content.js?v=20261209-1" />
-    <link rel="modulepreload" href="/notes/organization.js?v=20261209-1" />
-    <link rel="modulepreload" href="/notes/reorder.js?v=20261209-1" />
+    <link rel="stylesheet" href="/notes/style.css?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/device-repo.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/errors.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/content.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/organization.js?v=20261211-1" />
+    <link rel="modulepreload" href="/notes/reorder.js?v=20261211-1" />
     <script src="/notes/config.js" defer></script>
     <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
     <script src="/notes/vendor/quill-2.0.3/quill.js" defer></script>
-    <script type="module" src="/notes/app.js?v=20261209-1"></script>
+    <script type="module" src="/notes/app.js?v=20261211-1"></script>
   </head>
   <body>
     <svg
@@ -179,6 +183,14 @@
               Email me a sign-in link
             </button>
           </form>
+          <label class="remember-device"
+            ><input id="remember-notes" type="checkbox" checked /> Remember
+            notes on this device</label
+          >
+          <p class="fine-print">
+            Keeps opened notes and pending edits in this browser. Turn off on
+            shared devices. Signing out clears saved device data.
+          </p>
           <p id="auth-status" role="status" aria-live="polite"></p>
           <p class="fine-print">
             No password needed. Only your account can open your notes.
@@ -323,6 +335,9 @@
             </button>
           </div>
           <div id="note-list" class="note-list"></div>
+          <button id="load-more-notes" class="quiet" type="button" hidden>
+            Show more notes
+          </button>
           <p id="empty-notes" class="empty-notes" role="status">
             No notes here yet.
           </p>
@@ -361,7 +376,7 @@
             <span id="sync-status" role="status" aria-live="polite"
               >Loading...</span
             ><button id="retry" class="quiet" hidden>Retry sync</button
-            ><button id="reload" class="quiet" hidden>Reload cloud copy</button>
+            ><button id="reload" class="quiet" hidden>Resolve conflicts</button>
           </div>
         </header>
         <div class="pane-navigation">
