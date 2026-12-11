@@ -4,6 +4,8 @@
 
 Notes is a static browser application with a layered application model, per-note PostgreSQL persistence, a durable local outbox and incremental synchronization. Supabase provides authentication and the database API; IndexedDB provides account-scoped device persistence.
 
+The Notes route is `/admin/notes/`. Central sign-in at `/admin/` shares one Supabase session service with other admin pages; `/notes/` is a compatibility redirect. Route locations are independent of implementation assets and persistence namespaces.
+
 Goals: bound content transfer to the note being opened/edited; preserve rich content and organization; survive cloud failures and lost acknowledgements; recover committed local drafts after reload; isolate users and devices; avoid silent last-write-wins; keep the existing static GitHub Pages deployment. No application server or service-role key is added.
 
 Non-goals: simultaneous collaborative editing/CRDT merging, end-to-end encryption, biometric sign-in, a new session timeout, a full offline service worker, or guaranteed background execution after the browser is suspended/closed.
@@ -13,6 +15,8 @@ Non-goals: simultaneous collaborative editing/CRDT merging, end-to-end encryptio
 ```mermaid
 flowchart TD
   UI[app.js: DOM, Quill, dialogs, auth lifecycle] --> NM[NotesManager: use cases and materialized view]
+  UI --> AUTH[AdminAuth: shared session verification]
+  AUTH --> ID[Supabase Auth]
   UI --> SC[SyncCoordinator: scheduling and retry]
   SC --> NM
   NM --> DR[DeviceRepo: IndexedDB or explicit memory mode]
@@ -25,6 +29,8 @@ flowchart TD
 | Component | Responsibilities | Must not do |
 | --- | --- | --- |
 | `app.js` | Render views, route user commands, protect async selections, Quill formatting, login/logout, visible recovery messages | Call database tables/RPCs or mutate manager records directly |
+| `admin/auth.js` | Shared SDK instance, server-verified session, safe internal return destinations, Google/email sign-in methods | Treat route access as permission to another account's data |
+| `admin/login.js`, `admin/guard.js` | Central sign-in UI and generic hidden-content gate for admin pages | Add a separate account allowlist or expose private page logic before authentication |
 | `NotesManager` | Create/edit/delete/reorder use cases; coalesce causal outbox entries; project server records plus pending local intent; load content lazily; reconcile acknowledgements, changes and conflicts | Access DOM or Supabase transport directly |
 | `SQLRepo` | Sole Supabase database boundary; named RPC/query parameters; typed errors; content/protocol checks; 20-second transport deadlines when supported by the Supabase query builder | Own UI state or silently substitute empty data on failure |
 | `DeviceRepo` | Atomic local records/outbox/cursor commits; database lifecycle; explicit account cache clearing | Make network requests or decide conflict policy |
@@ -35,6 +41,20 @@ flowchart TD
 | `vault.js` | Retained legacy implementation and regression coverage for the pre-cutover format | Be imported by the new runtime |
 
 Repositories are injected into the manager; clocks/events are injected into the coordinator. This is a repository/service/controller design, not an ORM or an inheritance hierarchy. Runtime modules are plain ES modules; dev dependencies are confined to tests/formatting.
+
+## Shared authentication boundary
+
+Admin page access requires a Supabase session and a successful server-side `getUser()` verification. Any account accepted by the configured Auth project is eligible; there is no additional application role or user-ID allowlist. The shared client uses the same project/origin auth storage across paths.
+
+The public sign-in page uses session presence only as a routing hint and enables its controls without waiting for a user-verification request. It delegates verification to the destination's gate instead of verifying once before navigation and again after navigation. A cached or forged session hint can trigger navigation but cannot reveal protected content without that destination's server verification. Login pages reached after verification failure do not automatically follow stored-session hints, preventing redirect loops.
+
+Protected HTML starts with app content hidden (and, for generic pages, inert). Notes waits for `AdminAuth.requireSession()` before opening the device cache or loading data. The generic gate emits `admin:authenticated` before private page logic can initialize. Session loss or an account change hides protected content and returns to central sign-in. A verification failure remains on the login screen rather than repeatedly bouncing between login and the protected page.
+
+A transient network/timeout/server failure during revalidation of an already-open page retains only that page's previously verified, same-account identity and surfaces a connection warning. It does not admit a new identity or unlock a cold-loaded page. Explicit sign-out and definitive authentication rejection lock the page. Event versioning prevents a slow verification from restoring an older session after a newer sign-out event.
+
+Requested destinations must remain on the same origin under `/admin/`, excluding the login page itself. Authentication credential parameters/fragments are stripped from return destinations; legacy callback credentials are forwarded only to the central callback processor. Google/email callbacks return through that processor before navigation to the requested page.
+
+This is a browser UI gate, not HTTP-level protection for static source. Database RLS and authenticated APIs remain the independent security boundary for private data. Cold-opening a protected page requires contacting Auth; an already-open editor can retain pending drafts while the data API is unreachable. The login gate does not erase durable drafts on verification failure.
 
 ## Data model
 

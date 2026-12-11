@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Admin workspace</title>
+    <style>
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+    <script src="/notes/config.js" defer></script>
+    <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
+    <script type="module" src="/admin/guard.js?v=20261211-4"></script>
+  </head>
+  <body>
+    <p id="admin-auth-status" role="status">Checking sign-in...</p>
+    <main data-admin-content hidden inert>
+      <h1>Admin workspace</h1>
+      <p>
+        Access is shared by all successfully authenticated Supabase accounts.
+      </p>
+      <a href="/admin/notes/">Open Notes</a>
+    </main>
+  </body>
+</html>

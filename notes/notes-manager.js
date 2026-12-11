@@ -2,8 +2,8 @@ import {
   contentFromText,
   contentText,
   validateContent,
-} from "./content.js?v=20261211-1";
-import { NotesError } from "./errors.js?v=20261211-1";
+} from "./content.js?v=20261211-4";
+import { NotesError } from "./errors.js?v=20261211-4";
 
 const key = (kind, id) => `${kind}:${id}`;
 

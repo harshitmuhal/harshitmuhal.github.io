@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta
+      name="description"
+      content="A quiet workspace for private notes and everyday tasks."
+    />
+    <title>Notes | Admin workspace</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
+    <script src="/notes/theme.js"></script>
+    <link rel="stylesheet" href="/notes/vendor/quill-2.0.3/quill.core.css" />
+    <link rel="stylesheet" href="/notes/style.css?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/device-repo.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/errors.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/content.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/organization.js?v=20261211-4" />
+    <link rel="modulepreload" href="/notes/reorder.js?v=20261211-4" />
+    <script src="/notes/config.js" defer></script>
+    <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
+    <script src="/notes/vendor/quill-2.0.3/quill.js" defer></script>
+    <script type="module" src="/notes/app.js?v=20261211-4"></script>
+  </head>
+  <body>
+    <svg
+      class="icon-sprite"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="icon-panel" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M9 4v16" />
+      </symbol>
+      <symbol id="icon-more" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="19" cy="12" r="1" />
+      </symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="icon-preview" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M7 8h10M7 12h10M7 16h6" />
+      </symbol>
+      <symbol id="icon-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="icon-file" viewBox="0 0 24 24">
+        <path
+          d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6"
+        />
+      </symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24">
+        <path
+          d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"
+        />
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="icon-link" viewBox="0 0 24 24">
+        <path
+          d="m10 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 2 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"
+        />
+      </symbol>
+      <symbol id="icon-bullets" viewBox="0 0 24 24">
+        <path d="M9 6h12M9 12h12M9 18h12" />
+        <circle cx="4" cy="6" r="1" />
+        <circle cx="4" cy="12" r="1" />
+        <circle cx="4" cy="18" r="1" />
+      </symbol>
+      <symbol id="icon-numbered" viewBox="0 0 24 24">
+        <path
+          d="M10 6h11M10 12h11M10 18h11M3 3h1v5M3 11c0-2 3-2 3 0 0 1-3 3-3 4h3M3 18h3l-2 2c3 0 3 3-1 3"
+        />
+      </symbol>
+      <symbol id="icon-checklist" viewBox="0 0 24 24">
+        <path d="M11 6h10M11 12h10M11 18h10M3 5l2 2 3-4M3 11l2 2 3-4" />
+        <rect x="3" y="16" width="5" height="5" rx="1" />
+      </symbol>
+      <symbol id="icon-indent" viewBox="0 0 24 24">
+        <path d="M3 4h18M11 9h10M11 15h10M3 20h18m0-12 4 4-4 4" />
+      </symbol>
+      <symbol id="icon-outdent" viewBox="0 0 24 24">
+        <path d="M3 4h18M11 9h10M11 15h10M3 20h18M7 8l-4 4 4 4" />
+      </symbol>
+      <symbol id="icon-clear-format" viewBox="0 0 24 24">
+        <path d="M3 4h14M10 4l-3 15m5-3 5-6 5 4-5 6h-3Zm5 4h5" />
+      </symbol>
+      <symbol id="icon-folder-plus" viewBox="0 0 24 24">
+        <path
+          d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM12 10v7m-3-3.5h6"
+        />
+      </symbol>
+      <symbol id="icon-exit" viewBox="0 0 24 24">
+        <path d="M9 5H4v14h5m5-14 7 7-7 7M8 12h13" />
+      </symbol>
+      <symbol id="icon-home" viewBox="0 0 24 24">
+        <path d="m3 10 9-7 9 7M5 9v12h14V9M9 21v-8h6v8" />
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+      </symbol>
+      <symbol id="icon-vault" viewBox="0 0 24 24">
+        <path d="m12 2 8 6-3 12-8 2-5-11zM12 2l-3 20m-5-11 16-3" />
+      </symbol>
+      <symbol id="icon-moon" viewBox="0 0 24 24">
+        <path d="M20 14a8 8 0 0 1-10-10A8.5 8.5 0 1 0 20 14z" />
+      </symbol>
+      <symbol id="icon-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path
+          d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+        />
+      </symbol>
+    </svg>
+    <div id="admin-auth-panel" class="auth-screen">
+      <section class="auth-card" style="max-width: 400px">
+        <p id="admin-auth-status" role="status">Checking sign-in...</p>
+        <a class="quiet" href="/admin/">Return to sign-in</a>
+      </section>
+    </div>
+    <div id="workspace" class="workspace" hidden>
+      <nav class="ribbon" aria-label="Workspace tools">
+        <span class="ribbon-vault" title="Personal vault"
+          ><svg class="icon" aria-hidden="true"><use href="#icon-vault" /></svg
+        ></span>
+        <button
+          id="toggle-sidebar"
+          class="ribbon-button"
+          aria-label="Toggle file explorer"
+          aria-controls="file-explorer"
+          aria-expanded="true"
+          title="Toggle file explorer"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#icon-panel" /></svg>
+        </button>
+        <button
+          id="focus-search"
+          class="ribbon-button"
+          aria-label="Search notes"
+          title="Search notes"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#icon-search" /></svg>
+        </button>
+        <button
+          id="toggle-theme"
+          class="ribbon-button"
+          aria-label="Toggle dark theme"
+          aria-pressed="false"
+          title="Switch to dark theme"
+        >
+          <svg class="icon" aria-hidden="true">
+            <use id="theme-icon" href="#icon-moon" />
+          </svg>
+        </button>
+        <a
+          href="/"
+          class="ribbon-button ribbon-home"
+          aria-label="Back to portfolio"
+          title="Back to portfolio"
+          ><svg class="icon" aria-hidden="true"><use href="#icon-home" /></svg
+        ></a>
+      </nav>
+      <button
+        id="sidebar-backdrop"
+        class="sidebar-backdrop"
+        aria-label="Close file explorer"
+        tabindex="-1"
+      ></button>
+      <aside id="file-explorer" class="sidebar" aria-label="Vault navigation">
+        <div class="explorer-header">
+          <strong>Files</strong>
+          <div class="explorer-actions">
+            <button
+              id="close-sidebar"
+              type="button"
+              class="icon-button explorer-close"
+              aria-label="Close file explorer"
+              title="Close file explorer"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-close" />
+              </svg>
+            </button>
+            <button
+              id="new-note"
+              class="icon-button"
+              aria-label="New note"
+              title="New note"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-plus" />
+              </svg>
+            </button>
+            <button
+              id="add-category"
+              class="icon-button"
+              aria-label="New folder"
+              title="New folder"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-folder-plus" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p id="reorder-help" class="sr-only">
+          Drag a row with a mouse, or hold a row on touch screens, to reorder.
+          Use its actions button for move up/down and folder renaming. Clear
+          search before rearranging.
+        </p>
+        <span
+          id="reorder-status"
+          class="sr-only"
+          role="status"
+          aria-live="polite"
+        ></span>
+        <label class="sr-only" for="search">Search notes</label>
+        <input
+          id="search"
+          type="search"
+          placeholder="Search files..."
+          autocomplete="off"
+        />
+        <div class="section-heading">
+          <span>Folders</span>
+        </div>
+        <nav id="categories" aria-label="Folders"></nav>
+        <section class="notes-panel" aria-label="Notes">
+          <div class="panel-heading">
+            <h2 id="category-title">All notes</h2>
+            <span id="note-count" class="count">0</span>
+            <button
+              id="toggle-previews"
+              class="icon-button"
+              type="button"
+              aria-label="Show note previews"
+              aria-pressed="false"
+              title="Show note previews"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-preview" />
+              </svg>
+            </button>
+            <button
+              id="delete-category"
+              class="icon-button danger"
+              aria-label="Delete folder"
+              title="Delete folder"
+              hidden
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-trash" />
+              </svg>
+            </button>
+          </div>
+          <div id="note-list" class="note-list"></div>
+          <button id="load-more-notes" class="quiet" type="button" hidden>
+            Show more notes
+          </button>
+          <p id="empty-notes" class="empty-notes" role="status">
+            No notes here yet.
+          </p>
+        </section>
+        <div class="sidebar-bottom">
+          <div class="vault-heading">
+            <svg class="icon" aria-hidden="true"><use href="#icon-vault" /></svg
+            ><strong>Personal vault</strong>
+          </div>
+          <span id="account" class="account"></span>
+          <div class="account-actions">
+            <button id="sign-out" class="quiet">
+              <svg class="icon" aria-hidden="true">
+                <use href="#icon-exit" /></svg
+              >Sign out
+            </button>
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="note-tab" aria-label="Current note" title="Current note">
+            <span class="current-note-label">Note</span>
+            <svg class="icon" aria-hidden="true"><use href="#icon-file" /></svg
+            ><span id="note-tab-title">No note open</span>
+          </div>
+          <button
+            id="quick-new-note"
+            class="icon-button"
+            aria-label="New note in workspace"
+            title="New note"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#icon-plus" /></svg>
+          </button>
+          <div class="sync-controls">
+            <span id="sync-status" role="status" aria-live="polite"
+              >Loading...</span
+            ><button id="retry" class="quiet" hidden>Retry sync</button
+            ><button id="reload" class="quiet" hidden>Resolve conflicts</button>
+          </div>
+        </header>
+        <div class="pane-navigation">
+          <svg class="icon" aria-hidden="true"><use href="#icon-folder" /></svg
+          ><span id="breadcrumb">All notes</span><span class="slash">/</span
+          ><span id="path-note">No note open</span>
+        </div>
+        <div
+          id="workspace-error"
+          class="error-banner"
+          role="alert"
+          hidden
+        ></div>
+        <div class="content-grid">
+          <section class="editor-panel" aria-label="Note editor">
+            <div id="empty-editor" class="empty">
+              <svg class="empty-vault" aria-hidden="true">
+                <use href="#icon-vault" />
+              </svg>
+              <h3>No note open</h3>
+              <p>
+                Select a file from the explorer, or create a new note with +.
+              </p>
+            </div>
+            <div id="editor" hidden>
+              <div class="editor-toolbar">
+                <div class="note-folder">
+                  <label for="note-category">Folder</label>
+                  <select
+                    id="note-category"
+                    title="Move this note to another folder"
+                  ></select>
+                </div>
+                <button
+                  id="delete-note"
+                  class="icon-button danger"
+                  aria-label="Delete note"
+                  title="Delete note"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-trash" />
+                  </svg>
+                </button>
+              </div>
+              <label class="sr-only" for="note-title">Note title</label
+              ><input
+                id="note-title"
+                class="note-title"
+                placeholder="Untitled note"
+                maxlength="200"
+                spellcheck="false"
+              />
+              <div
+                id="format-toolbar"
+                class="format-toolbar"
+                aria-label="Note formatting"
+              >
+                <label class="sr-only" for="text-style">Text style</label>
+                <select id="text-style" class="ql-header">
+                  <option value="" selected>Text</option>
+                  <option value="1">Heading 1</option>
+                  <option value="2">Heading 2</option>
+                  <option value="3">Heading 3</option>
+                </select>
+                <button
+                  type="button"
+                  class="ql-bold"
+                  aria-label="Bold"
+                  title="Bold"
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  class="ql-italic"
+                  aria-label="Italic"
+                  title="Italic"
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  class="ql-strike"
+                  aria-label="Strikethrough"
+                  title="Strikethrough"
+                >
+                  S
+                </button>
+                <button
+                  type="button"
+                  class="ql-underline"
+                  aria-label="Underline"
+                  title="Underline (Ctrl/Cmd+U)"
+                >
+                  U
+                </button>
+                <span class="colour-control" id="font-colour-control">
+                  <button
+                    type="button"
+                    id="font-colour"
+                    aria-label="Font colour"
+                    title="Font colour"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-controls="colour-palette"
+                  ></button>
+                  <span class="colour-label" aria-hidden="true">A</span>
+                  <span class="colour-sample" aria-hidden="true"></span>
+                </span>
+                <span
+                  class="colour-control highlight-control"
+                  id="highlight-control"
+                >
+                  <button
+                    type="button"
+                    id="highlight-colour"
+                    aria-label="Text highlight"
+                    title="Text highlight"
+                    aria-haspopup="dialog"
+                    aria-expanded="false"
+                    aria-controls="colour-palette"
+                  ></button>
+                  <svg
+                    class="icon colour-label"
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="m14 3 7 7-8 8-7-7Zm-8 8-3 6 4 4 6-3M2 22h12" />
+                  </svg>
+                  <span class="colour-sample" aria-hidden="true"></span>
+                </span>
+                <button
+                  type="button"
+                  class="ql-link"
+                  aria-label="Add or edit link"
+                  title="Add or edit link"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-link" />
+                  </svg>
+                </button>
+                <span class="toolbar-divider" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="ql-list"
+                  value="bullet"
+                  aria-label="Bullet list"
+                  title="Bullet list"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-bullets" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="ql-list"
+                  value="ordered"
+                  aria-label="Numbered list"
+                  title="Numbered list"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-numbered" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="ql-list"
+                  value="check"
+                  aria-label="Checklist"
+                  title="Checklist"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-checklist" />
+                  </svg>
+                </button>
+                <span class="toolbar-divider" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  class="ql-indent"
+                  value="-1"
+                  aria-label="Decrease indent"
+                  title="Outdent (Shift+Tab)"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-outdent" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="ql-indent"
+                  value="+1"
+                  aria-label="Increase indent"
+                  title="Indent (Tab)"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-indent" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="ql-clean"
+                  aria-label="Clear formatting"
+                  title="Clear formatting"
+                >
+                  <svg class="icon" aria-hidden="true">
+                    <use href="#icon-clear-format" />
+                  </svg>
+                </button>
+              </div>
+              <div
+                id="colour-palette"
+                popover
+                role="dialog"
+                aria-labelledby="colour-palette-title"
+              >
+                <p id="colour-palette-title"></p>
+                <div id="colour-swatches" class="colour-swatches"></div>
+                <button type="button" id="reset-colour" class="quiet"></button>
+              </div>
+              <div id="note-body"></div>
+            </div>
+          </section>
+        </div>
+        <footer class="note-statusbar" aria-label="Note information">
+          <span id="character-count">0 characters</span>
+          <span class="note-updated"
+            ><span id="updated-label">No note selected</span>
+            <time id="last-updated" hidden></time
+          ></span>
+        </footer>
+      </main>
+    </div>
+    <div
+      id="row-menu"
+      popover="auto"
+      role="group"
+      aria-labelledby="row-menu-title"
+    >
+      <span id="row-menu-title">Item actions</span>
+      <button id="row-move-up" type="button">Move up</button>
+      <button id="row-move-down" type="button">Move down</button>
+      <button id="row-rename" type="button">Rename folder</button>
+    </div>
+    <dialog id="category-dialog" aria-labelledby="folder-dialog-title">
+      <form id="category-form">
+        <h2 id="folder-dialog-title">New folder</h2>
+        <label for="category-name">Name</label
+        ><input
+          id="category-name"
+          placeholder="Ideas, Work, Learning..."
+          maxlength="60"
+          required
+        />
+        <p id="category-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="cancel-category" type="button" class="quiet">
+            Cancel</button
+          ><button id="save-folder" type="submit" class="primary">
+            Create folder
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="link-dialog"
+      aria-labelledby="link-dialog-title"
+      aria-describedby="link-help"
+    >
+      <form id="link-form">
+        <h2 id="link-dialog-title">Add link</h2>
+        <label for="link-url">Web address</label>
+        <input
+          id="link-url"
+          type="url"
+          placeholder="https://example.com"
+          autocomplete="url"
+          required
+          aria-describedby="link-help link-error"
+        />
+        <p id="link-help" class="dialog-help">
+          Use an http:// or https:// address. Your selected text stays
+          unchanged.
+        </p>
+        <p id="link-error" class="dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button id="remove-link" type="button" class="quiet danger" hidden>
+            Remove link
+          </button>
+          <button id="cancel-link" type="button" class="quiet">Cancel</button>
+          <button type="submit" class="primary">Save link</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="confirm-dialog"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-message"
+    >
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message" class="dialog-help"></p>
+        <div class="dialog-actions">
+          <button value="cancel" class="quiet" autofocus>Cancel</button>
+          <button
+            id="confirm-action"
+            value="confirm"
+            class="destructive-button"
+          >
+            Confirm
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

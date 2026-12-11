@@ -1,21 +1,27 @@
-import { SQLRepo } from "./sql-repo.js?v=20261211-1";
-import { DeviceRepo } from "./device-repo.js?v=20261211-1";
-import { NotesManager } from "./notes-manager.js?v=20261211-1";
-import { SyncCoordinator } from "./sync-coordinator.js?v=20261211-1";
+import { SQLRepo } from "./sql-repo.js?v=20261211-4";
+import { DeviceRepo } from "./device-repo.js?v=20261211-4";
+import { NotesManager } from "./notes-manager.js?v=20261211-4";
+import { SyncCoordinator } from "./sync-coordinator.js?v=20261211-4";
+import {
+  getAdminAuth,
+  rememberNotes,
+  signInURL,
+} from "../admin/auth.js?v=20261211-4";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261211-1";
-import { enableReordering } from "./reorder.js?v=20261211-1";
+} from "./organization.js?v=20261211-4";
+import { enableReordering } from "./reorder.js?v=20261211-4";
 import {
   contentFromText,
   contentText,
   isSafeLink,
-} from "./content.js?v=20261211-1";
+} from "./content.js?v=20261211-4";
 
 const $ = (id) => document.getElementById(id);
 let client;
+let auth;
 let store;
 let activeCategory = "all";
 let selectedNote = null;
@@ -1158,9 +1164,9 @@ async function applySession(session) {
     .querySelectorAll("dialog[open]")
     .forEach((dialog) => dialog.close("cancel"));
   $("workspace").hidden = true;
-  $("auth-screen").hidden = false;
+  $("admin-auth-panel").hidden = false;
   if (!session) return;
-  const remember = $("remember-notes").checked;
+  const remember = rememberNotes();
   const namespace = `${new URL(window.NOTES_CONFIG.supabaseUrl).hostname}-${
     session.user.id
   }`;
@@ -1182,7 +1188,7 @@ async function applySession(session) {
     await store.open();
   } catch (error) {
     if (version === sessionVersion)
-      $("auth-status").textContent = error.message;
+      $("admin-auth-status").textContent = error.message;
     return;
   }
   if (version !== sessionVersion) return;
@@ -1198,7 +1204,7 @@ async function applySession(session) {
   });
   render();
   $("workspace").hidden = false;
-  $("auth-screen").hidden = true;
+  $("admin-auth-panel").hidden = true;
   $("account").textContent = session.user.email;
   document.querySelector(".content-grid").inert = true;
   $("new-note").disabled = true;
@@ -1223,55 +1229,6 @@ async function applySession(session) {
   await loadCloud();
   if (version === sessionVersion) coordinator.start();
 }
-
-function setAuthBusy(busy) {
-  $("login-button").disabled = busy;
-  $("google-login-button").disabled = busy;
-}
-
-$("google-login-button").addEventListener("click", async () => {
-  if (!client) return;
-  setAuthBusy(true);
-  $("auth-status").textContent = "Opening Google sign-in...";
-  try {
-    const { error } = await client.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${location.origin}/notes/`,
-        queryParams: { prompt: "select_account" },
-      },
-    });
-    if (error) throw error;
-  } catch (error) {
-    $(
-      "auth-status"
-    ).textContent = `Could not sign in with Google: ${error.message}`;
-  } finally {
-    setAuthBusy(false);
-  }
-});
-
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!client) return;
-  setAuthBusy(true);
-  $("auth-status").textContent = "Sending your sign-in link...";
-  try {
-    const { error } = await client.auth.signInWithOtp({
-      email: $("email").value.trim(),
-      options: { emailRedirectTo: `${location.origin}/notes/` },
-    });
-    if (error) throw error;
-    $("auth-status").textContent =
-      "Check your email. Open the sign-in link on this device to enter your vault.";
-  } catch (error) {
-    $(
-      "auth-status"
-    ).textContent = `Could not send sign-in link: ${error.message}`;
-  } finally {
-    setAuthBusy(false);
-  }
-});
 
 $("new-note").addEventListener("click", () =>
   action(async () => {
@@ -1543,13 +1500,11 @@ $("sign-out").addEventListener("click", async () => {
       await localStore.clearDevice();
     }
     await applySession(null);
-    $("auth-status").textContent = "Signed out.";
+    location.replace(signInURL("/admin/notes/"));
   } catch (error) {
     if (signedOut) {
       await applySession(null);
-      $(
-        "auth-status"
-      ).textContent = `Signed out, but saved device data could not be cleared: ${error.message}. Clear this site's storage on a shared device.`;
+      location.replace(signInURL("/admin/notes/", "clearing"));
     } else {
       coordinator?.start();
       showError(`Could not sign out: ${error.message}`);
@@ -1579,61 +1534,33 @@ function isEditing() {
 
 document.addEventListener("focusout", () => setTimeout(refreshView, 0));
 
-try {
-  $("remember-notes").checked =
-    localStorage.getItem("hm-notes-remember") !== "false";
-} catch (error) {
-  console.warn("Could not read the Notes device preference.", error);
-}
-$("remember-notes").addEventListener("change", () => {
-  try {
-    localStorage.setItem(
-      "hm-notes-remember",
-      String($("remember-notes").checked)
-    );
-  } catch (error) {
-    $(
-      "auth-status"
-    ).textContent = `Could not remember this preference: ${error.message}`;
-  }
-});
-
 async function init() {
-  const config = window.NOTES_CONFIG;
-  if (!config?.supabaseUrl || !config?.supabaseKey) {
-    $("auth-status").textContent =
-      "Cloud sync is not configured yet. Follow notes/SETUP.md and fill in notes/config.js to connect your Supabase project.";
-    setAuthBusy(true);
-    return;
-  }
   try {
-    const callbackError =
-      new URLSearchParams(location.hash.slice(1)).get("error_description") ||
-      new URLSearchParams(location.search).get("error_description");
     initEditor();
-    if (!window.supabase)
-      throw new Error(
-        "The sign-in library could not load. Check your connection and reload."
-      );
-    client = window.supabase.createClient(
-      config.supabaseUrl,
-      config.supabaseKey
-    );
-    client.auth.onAuthStateChange((event, session) => {
-      if (event !== "INITIAL_SESSION" && !signingOut)
-        setTimeout(() => applySession(session), 0);
+    auth = getAdminAuth();
+    client = auth.client;
+    auth.subscribe((session, error) => {
+      if (signingOut) return;
+      if (error && session && store && session.user.id === store.userId) {
+        showError(
+          "Could not recheck your session because of a connection problem. The already-verified editor remains open; pending drafts are preserved."
+        );
+        return;
+      }
+      action(async () => {
+        await applySession(session);
+        if (!session)
+          location.replace(
+            signInURL("/admin/notes/", error ? "verify" : undefined)
+          );
+      });
     });
-    const { data, error } = await client.auth.getSession();
-    if (error) throw error;
-    await applySession(data.session);
-    setAuthBusy(false);
-    if (callbackError)
-      $("auth-status").textContent = `Sign-in failed: ${callbackError}`;
+    const session = await auth.requireSession();
+    if (session) await applySession(session);
   } catch (error) {
     $(
-      "auth-status"
-    ).textContent = `Could not initialize sign-in: ${error.message}`;
-    setAuthBusy(true);
+      "admin-auth-status"
+    ).textContent = `Could not open Notes: ${error.message}`;
   }
 }
 

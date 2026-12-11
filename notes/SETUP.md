@@ -1,6 +1,21 @@
 # Notes setup and storage rollout
 
-The static `/notes/` app uses Supabase Auth/PostgreSQL and requires no production build step. [DESIGN.md](DESIGN.md) contains the implementation architecture, Mermaid flows/ER diagram, schemas, API contracts, persistence policy, conflict behavior and operational limits.
+Notes runs at `/admin/notes/` behind the shared `/admin/` Supabase sign-in. The old `/notes/` page redirects there and forwards existing OAuth/magic-link callbacks without losing their parameters. Implementation assets, tests and database scripts remain in `notes/`; a URL change does not rename tables or device caches. [DESIGN.md](DESIGN.md) contains the architecture, data model, API contracts and synchronization flows.
+
+## Shared admin authentication
+
+Before publishing the new routes, update **Supabase → Authentication → URL Configuration**:
+
+- Site URL: `https://harshitmuhal.github.io/admin/`.
+- Allowed redirect URLs: `https://harshitmuhal.github.io/admin/**` and, for local development, `http://localhost:8000/admin/**`. These patterns allow the central callback's validated `next` query. Retain the former `/notes/` redirect entries while older emailed links are still in use.
+
+This route change does not require rerunning SQL. Existing SDK auth storage uses the same Supabase project on the same origin, so moving paths does not itself invalidate a session or change account-scoped note caches.
+
+Any account successfully authenticated by the configured Supabase project can open any implemented admin page. There is no client account allowlist or extra admin role. Database RLS remains owner-scoped: sharing access to pages does **not** make one account's notes visible to another account. Configure signup/account restrictions in Supabase as needed.
+
+For a new `/admin/{page}/`, create its static directory/index page using `admin/page-template.html`. Keep the `data-admin-content hidden inert` wrapper and shared `/admin/guard.js` module. Initialize private page logic only after the `admin:authenticated` event (and still enforce its data permissions server-side). The Notes page uses the same `AdminAuth` service directly in its existing application lifecycle. The auth regression test inventories admin HTML and rejects new unguarded pages.
+
+GitHub Pages still serves source files publicly and cannot enforce an HTTP authentication boundary. Every deployed private page must include the gate; nonexistent paths remain normal static-host 404s. The gate hides the app until Supabase verifies the session, redirects unauthenticated visitors to central sign-in with a same-origin destination, and locks pages on sign-out/account changes. Cold-loading a protected page requires reaching Supabase Auth for verification; an auth outage does not reveal the device cache. Already-open Notes pages can continue remembering drafts during a cloud data outage. Transient Auth recheck failures retain the already-verified account with a visible warning; rejected sessions and explicit sign-out lock the page.
 
 ## Before deploying this version
 
@@ -32,16 +47,16 @@ All columns should be `true`. The script only prepares storage; copying happens 
 ## Supabase authentication
 
 1. Create a Supabase project and enable the Email provider in Authentication.
-2. Set the Site URL to `https://harshitmuhal.github.io/notes/` and allow that exact redirect URL. For development also allow `http://localhost:8000/notes/`; keep production settings intact.
+2. Set the Site URL and allowed redirect URLs for `/admin/` as described above; retain production settings when adding localhost.
 3. Fill `supabaseUrl` and `supabaseKey` in `notes/config.js` with the project URL and **publishable** (or legacy **anon**) key. Those values are public. Never put a secret/service-role key in the browser or repository.
 4. For a private-only installation, invite/create your own account, then disable **Allow new users to sign up**. Other accounts otherwise have separate private records; they do not get your notes. Keep RLS enabled.
 5. Supabase's default email delivery has restrictions/rate limits. Configure custom SMTP for reliable delivery when needed.
 
 ### Google sign-in
 
-Enable Google in Supabase Authentication providers. Create a **Web application** OAuth client in Google Auth Platform. Register the exact **Supabase `/auth/v1/callback` URL** shown in the provider settings as its authorized redirect URI—not your `/notes/` URL. Store the Google client ID/secret in Supabase only.
+Enable Google in Supabase Authentication providers. Create a **Web application** OAuth client in Google Auth Platform. Register the exact **Supabase `/auth/v1/callback` URL** shown in the provider settings as its authorized redirect URI—not your `/admin/` or Notes URL. Store the Google client ID/secret in Supabase only.
 
-Google JavaScript origins are `https://harshitmuhal.github.io` and optionally `http://localhost:8000`. Keep the corresponding `/notes/` URLs in Supabase's allowed redirect list. The frontend returns to the current origin and requests `prompt: select_account`. Sign out first to switch the site's account. Configure consent branding in Google Auth Platform; renaming the Supabase project does not change its hostname. A custom authentication hostname requires a Supabase custom domain.
+Google JavaScript origins are `https://harshitmuhal.github.io` and optionally `http://localhost:8000`. The frontend returns through `/admin/` on the current origin and requests `prompt: select_account`, then restores the requested admin path. Sign out first to switch the site's account. Configure consent branding in Google Auth Platform; renaming the Supabase project does not change its hostname. A custom authentication hostname requires a Supabase custom domain.
 
 Google/email remain the authentication methods. Passkeys and a three-day inactivity policy were discussed but are **not implemented**. Supabase persists/refreshes the session using its SDK defaults; dashboard session policies remain independent of polling.
 
@@ -67,7 +82,7 @@ The status bar shows body character count and edit time, not cloud acknowledgeme
 
 ## Development and checks
 
-From the repository root, `python -m http.server 8000 --bind 127.0.0.1`, then visit `http://localhost:8000/notes/`. Auth still requires the configured Supabase project and redirects. Quill 2.0.3 and Supabase JS 2.120.0 are pinned, licensed, self-hosted distributions under `notes/vendor/`; do not reformat those upstream bundles. Internet is required for cloud auth/data, not third-party library CDNs.
+From the repository root, `python -m http.server 8000 --bind 127.0.0.1`, then visit `http://localhost:8000/admin/notes/` (or `/admin/` to sign in). Auth still requires the configured Supabase project and redirects. Quill 2.0.3 and Supabase JS 2.120.0 are pinned, licensed, self-hosted distributions under `notes/vendor/`; do not reformat those upstream bundles. Internet is required for cloud auth/data, not third-party library CDNs.
 
 ```powershell
 Set-Location notes
@@ -79,11 +94,13 @@ npm run test:browser
 
 Tests use synthetic data, mock authentication and a PostgreSQL-compatible engine; they never access your actual project. The browser check defaults to Edge on Windows. Set `NOTES_BROWSER_CHANNEL` for another installed Playwright-supported channel.
 
-When releasing, bump the shared `?v=` identifier in `index.html` assets/preloads and all runtime module imports. Never mix cached module generations. The current identifier is `20261211-1`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
+When releasing, bump the shared `?v=` identifier in `admin/index.html`, `admin/notes/index.html`, `notes/index.html`, template scripts and all runtime module imports. Never mix cached module generations. The current identifier is `20261211-4`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
 
 All repository files and documentation are public. Do not commit private note backups, tokens, emails or screenshots. See [DESIGN.md](DESIGN.md) for the API/schema details, owner isolation, local-storage privacy and retention/rollback constraints.
 
 ## Operations and verification
+
+For slow sign-in, distinguish page download, DNS/connection setup, Supabase `/auth/v1/authorize`, Google's page, and the final Auth verification in browser DevTools Network timing. A long DNS phase is a browser/network resolver issue, not evidence of slow application code or database queries. Check VPN/proxy/secure-DNS settings with the network administrator; do not hard-code a Supabase IP or disable TLS verification in the application. The public login avoids a duplicate user-verification request; the protected destination still verifies identity before revealing data.
 
 Keep tombstones and operation receipts until a retention/rebootstrap protocol is implemented. Monitor database/index size, receipt growth, per-account write contention, slow substring queries (especially fewer than three characters), request latency/error rates and unsynced/conflict status. Never log private note bodies, tokens or emails as telemetry.
 

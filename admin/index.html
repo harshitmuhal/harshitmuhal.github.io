@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta
+      name="description"
+      content="A quiet workspace for private notes and everyday tasks."
+    />
+    <title>Sign in | Admin workspace</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
+    <script src="/notes/theme.js"></script>
+    <link rel="stylesheet" href="/notes/style.css?v=20261211-4" />
+    <script src="/notes/config.js" defer></script>
+    <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
+    <script type="module" src="/admin/login.js?v=20261211-4"></script>
+  </head>
+  <body>
+    <div id="auth-screen" class="auth-screen">
+      <a class="back-link" href="/">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="m12 5-7 7 7 7M5 12h14" />
+        </svg>
+        <span>Back to portfolio</span>
+      </a>
+      <main class="auth-layout">
+        <section class="auth-card" aria-labelledby="auth-title">
+          <header class="auth-intro">
+            <div class="auth-brand">
+              <svg class="auth-mark" viewBox="0 0 64 64" aria-hidden="true">
+                <rect x="1" y="1" width="62" height="62" rx="13" />
+                <path d="M14 17v30m15-30v30M14 31h15m8 16V17l7 14 7-14v30" />
+              </svg>
+              <p class="auth-kicker">Private workspace</p>
+            </div>
+            <h1 id="auth-title">A quiet place to think.</h1>
+            <p class="auth-lede">One sign-in for your private pages.</p>
+          </header>
+          <h2 id="auth-card-title" class="sr-only">Sign in</h2>
+          <button
+            id="google-login-button"
+            class="google-sign-in"
+            type="button"
+            disabled
+          >
+            <svg class="google-mark" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.600 5.600 0 0 1-2.400 3.600v3h3.900c2.300-2.100 3.500-5.200 3.500-8.800Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.200 0 6-1.100 7.900-2.900l-3.900-3c-1.100.7-2.500 1.200-4 1.200-3.100 0-5.700-2.100-6.600-4.900H1.400v3.100A12 12 0 0 0 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.400 14.400a7.200 7.200 0 0 1 0-4.800V6.500H1.400a12 12 0 0 0 0 10.900l4-3Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.800c1.800 0 3.300.6 4.600 1.800l3.400-3.400A12 12 0 0 0 1.400 6.500l4 3.100C6.300 6.900 8.900 4.800 12 4.800Z"
+              />
+            </svg>
+            Continue with Google
+          </button>
+          <div class="auth-divider"><span>or use email</span></div>
+          <form id="login-form">
+            <label for="email">Email address</label>
+            <input
+              id="email"
+              type="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              required
+            />
+            <button class="primary" id="login-button" type="submit" disabled>
+              Email me a sign-in link
+            </button>
+          </form>
+          <label class="remember-device"
+            ><input
+              id="remember-notes"
+              type="checkbox"
+              aria-describedby="remember-help"
+              checked
+            />
+            Remember notes on this device</label
+          >
+          <p id="remember-help" class="fine-print">
+            Saves opened notes and drafts in this browser. Use only on a private
+            device; sign out to clear them.
+          </p>
+          <p id="auth-status" role="status" aria-live="polite"></p>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

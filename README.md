@@ -1,6 +1,6 @@
 # Harshit Muhal - Portfolio Website
 
-A static portfolio website showcasing the professional journey and achievements of Harshit Muhal, with a private, cross-device notes workspace at `/notes/`.
+A static portfolio website showcasing the professional journey and achievements of Harshit Muhal, with a private, cross-device notes workspace at `/admin/notes/` behind shared Supabase sign-in.
 
 The public [Art gallery](https://harshitmuhal.github.io/art/) at `/art/` displays paintings from a shared Google Drive folder. The main navigation and a **View my art** button beside **Download CV** link to it; there is no separate Art teaser section.
 
@@ -27,7 +27,7 @@ The public [Art gallery](https://harshitmuhal.github.io/art/) at `/art/` display
 
 Visit the live website: [https://harshitmuhal.github.io](https://harshitmuhal.github.io)
 
-Notes page: [https://harshitmuhal.github.io/notes/](https://harshitmuhal.github.io/notes/). Sign-in and syncing require the Supabase configuration described in [notes/SETUP.md](notes/SETUP.md).
+Notes page: [https://harshitmuhal.github.io/admin/notes/](https://harshitmuhal.github.io/admin/notes/). Shared sign-in is at `/admin/`; old `/notes/` links redirect there. Sign-in and syncing require the Supabase URL configuration described in [notes/SETUP.md](notes/SETUP.md).
 
 ## 📱 Sections
 
@@ -63,7 +63,7 @@ Notes page: [https://harshitmuhal.github.io/notes/](https://harshitmuhal.github.
 
 2. **Open locally**
    - From the repository root, run `python -m http.server 8000 --bind 127.0.0.1`
-   - Open `http://localhost:8000/` for the portfolio or `http://localhost:8000/notes/` for notes
+   - Open `http://localhost:8000/` for the portfolio or `http://localhost:8000/admin/notes/` for notes
    - Use an HTTP server, not a `file://` URL, for the notes page's JavaScript modules
    - Follow [notes/SETUP.md](notes/SETUP.md) to create the Supabase table and configure email/Google sign-in and local redirect URLs
 

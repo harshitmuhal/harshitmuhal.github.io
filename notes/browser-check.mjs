@@ -24,12 +24,37 @@ await db.query("insert into public.notes_vaults values($1,$2,1)", [
 ]);
 await login(db);
 let offline = false;
-const mock = `window.supabase={createClient:()=>({auth:{onAuthStateChange(){},async getSession(){return {data:{session:{user:{id:'${OWNER}',email:'test@example.invalid'}}}}},async signOut(){return {error:null}}},async rpc(name,args={}){return fetch('/test/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json())},from(){let id;const q={select(){return q},eq(k,v){id=v;return q},is(){return q},async maybeSingle(){return fetch('/test/note?id='+encodeURIComponent(id)).then(r=>r.json())}};return q}})};`;
+let authenticated = true;
+let verificationOffline = false;
+const mock = `window.supabase={createClient:()=>({auth:{onAuthStateChange(callback){window.__authEvent=callback;return {data:{subscription:{unsubscribe(){}}}}},async getSession(){return fetch('/test/auth').then(r=>r.json())},async getUser(){return fetch('/test/user').then(r=>r.json())},async signOut(){return fetch('/test/signout').then(r=>r.json())}},async rpc(name,args={}){return fetch('/test/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json())},from(){let id;const q={select(){return q},eq(k,v){id=v;return q},is(){return q},async maybeSingle(){return fetch('/test/note?id='+encodeURIComponent(id)).then(r=>r.json())}};return q}})};`;
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://test");
     let body,
       type = "text/javascript";
+    if (["/test/auth", "/test/user", "/test/signout"].includes(url.pathname)) {
+      res.setHeader("content-type", "application/json");
+      if (url.pathname === "/test/signout") authenticated = false;
+      if (url.pathname === "/test/user" && verificationOffline) {
+        res.end(
+          JSON.stringify({
+            error: { status: 0, message: "Auth connection unavailable" },
+          })
+        );
+        return;
+      }
+      const user = { id: OWNER, email: "test@example.invalid" };
+      res.end(
+        JSON.stringify(
+          url.pathname === "/test/auth"
+            ? { data: { session: authenticated ? { user } : null } }
+            : url.pathname === "/test/user"
+            ? { data: { user: authenticated ? user : null } }
+            : { error: null }
+        )
+      );
+      return;
+    }
     if (url.pathname === "/test/rpc" || url.pathname === "/test/note") {
       res.setHeader("content-type", "application/json");
       if (offline) {
@@ -131,6 +156,7 @@ try {
     return result;
   });
   assert.deepEqual(counts, [0, 0]);
+  authenticated = true;
   await page.reload();
   await page.locator("#note-title:enabled").waitFor();
   assert.match(await page.locator("#note-body").innerText(), /Body 0/);
@@ -179,6 +205,19 @@ try {
       .title,
     "Durable browser edit"
   );
+  verificationOffline = true;
+  await page.evaluate(
+    (id) => window.__authEvent("TOKEN_REFRESHED", { user: { id } }),
+    OWNER
+  );
+  await page.waitForFunction(() =>
+    document
+      .querySelector("#workspace-error")
+      .textContent.includes("Could not recheck your session")
+  );
+  assert.equal(new URL(page.url()).pathname, "/admin/notes/");
+  assert.equal(await page.locator("#workspace").isVisible(), true);
+  verificationOffline = false;
   offline = true;
   await page.locator("#note-body .ql-editor").click();
   await page.keyboard.press("End");
@@ -227,8 +266,107 @@ try {
   );
   assert.deepEqual(errors, []);
   await context.close();
+  const guardedContext = await browser.newContext({ serviceWorkers: "block" });
+  const guardedPage = await guardedContext.newPage();
+  const guardedErrors = [];
+  guardedPage.on("pageerror", (error) => guardedErrors.push(error.message));
+  authenticated = false;
+  await guardedPage.goto(
+    `http://127.0.0.1:${
+      server.address().port
+    }/admin/page-template.html?section=one#anchor`
+  );
+  await guardedPage.waitForURL((url) => url.pathname === "/admin/");
+  assert.equal(
+    new URL(guardedPage.url()).searchParams.get("next"),
+    "/admin/page-template.html?section=one#anchor"
+  );
+  assert.equal(await guardedPage.locator("[data-admin-content]").count(), 0);
+  authenticated = true;
+  await guardedPage.reload();
+  await guardedPage.locator("[data-admin-content]:visible").waitFor();
+  assert.equal(
+    new URL(guardedPage.url()).pathname,
+    "/admin/page-template.html"
+  );
+  authenticated = false;
+  await guardedPage.evaluate(() => window.__authEvent("SIGNED_OUT", null));
+  await guardedPage.waitForURL((url) => url.pathname === "/admin/");
+  await guardedPage.locator("#google-login-button:enabled").waitFor();
+  assert.deepEqual(guardedErrors, []);
+  await guardedContext.close();
+  authenticated = true;
+  for (const [width, height] of [
+    [1366, 650],
+    [1280, 600],
+    [390, 700],
+    [320, 568],
+    [844, 390],
+  ]) {
+    for (const theme of ["light", "dark"]) {
+      const loginContext = await browser.newContext({
+        viewport: { width, height },
+        serviceWorkers: "block",
+      });
+      const loginPage = await loginContext.newPage();
+      const loginErrors = [];
+      loginPage.on("pageerror", (error) => loginErrors.push(error.message));
+      await loginPage.addInitScript(
+        (value) => localStorage.setItem("hm-notes-theme", value),
+        theme
+      );
+      await loginPage.route("**/supabase.js", (route) =>
+        route.fulfill({
+          contentType: "text/javascript",
+          body: "window.supabase={createClient:()=>({auth:{onAuthStateChange(){},async getSession(){return {data:{session:null}}},async signInWithOAuth(){return {error:{message:'Cancelled test sign-in'}}},async signInWithOtp(){return {error:null}}}})};",
+        })
+      );
+      await loginPage.goto(`http://127.0.0.1:${server.address().port}/notes/`);
+      await loginPage.locator("#google-login-button:enabled").waitFor();
+      const layout = await loginPage.locator(".auth-layout").boundingBox();
+      assert(
+        Math.abs(layout.x + layout.width / 2 - width / 2) <= 1,
+        "Login must be horizontally centred"
+      );
+      assert.equal(
+        await loginPage.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth
+        ),
+        false
+      );
+      if (width >= 390 && height >= 600) {
+        assert(
+          Math.abs(layout.y + layout.height / 2 - height / 2) <= 1,
+          "Login must be vertically centred"
+        );
+        assert.equal(
+          await loginPage.evaluate(
+            () => document.documentElement.scrollHeight > innerHeight + 1
+          ),
+          false,
+          `${width}x${height}: default login must fit without scrolling`
+        );
+      }
+      await loginPage.locator("#email").fill("test@example.invalid");
+      await loginPage.locator("#login-button").click();
+      await loginPage.waitForFunction(() =>
+        document
+          .querySelector("#auth-status")
+          .textContent.includes("Check your email")
+      );
+      await loginPage.locator(".back-link").scrollIntoViewIfNeeded();
+      await loginPage.waitForFunction(() => {
+        const bounds = document
+          .querySelector(".back-link")
+          .getBoundingClientRect();
+        return bounds.top >= 0 && bounds.bottom <= innerHeight + 1;
+      });
+      assert.deepEqual(loginErrors, []);
+      await loginContext.close();
+    }
+  }
   console.log(
-    "PASS: SQL-backed migration, paginated explorer, lazy editor, cloud save, offline draft reload/retry, indexed body search and mobile layout."
+    "PASS: SQL-backed migration, durable sync, search, mobile workspace, and centred compact login in both themes across laptop, mobile and short viewports."
   );
 } finally {
   await browser.close();

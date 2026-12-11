@@ -4,7 +4,7 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "test:browser": "node browser-check.mjs",
-    "format:check": "prettier --check *.js *.mjs index.html style.css"
+    "format:check": "prettier --check *.js *.mjs index.html style.css ../admin/*.js ../admin/*.html ../admin/notes/*.html"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",
