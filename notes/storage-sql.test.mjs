@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   database,
   login,
@@ -98,7 +99,7 @@ test("schema, transactional migration, idempotent writes, incremental sync, sear
       rpc(db, "notes_apply", {
         p_operation: { ...op, id: crypto.randomUUID() },
       }),
-      /changed on another device/
+      { code: "PT409" }
     );
     const search = await db.query("select * from public.notes_search('eet')");
     assert.equal(search.rows.length, 1);
@@ -162,7 +163,7 @@ test("schema, transactional migration, idempotent writes, incremental sync, sear
           revision: reordered.records[0].revision,
         }),
       }),
-      /changed on another device/
+      { code: "PT409" }
     );
     await db.exec("reset role;set role anon");
     await assert.rejects(
@@ -171,6 +172,75 @@ test("schema, transactional migration, idempotent writes, incremental sync, sear
     );
     await db.exec("reset role");
     await db.exec(migration);
+  } finally {
+    await db.close();
+  }
+});
+
+test("targeted conflict hotfix replaces serialization SQLSTATE without changing data or privileges", async () => {
+  const { db, migration } = await database();
+  try {
+    // Simulate the deployed pre-hotfix functions, then exercise the actual patch.
+    await db.exec(migration.replaceAll("'PT409'", "'40001'"));
+    await login(db);
+    await rpc(db, "notes_initialize");
+    const operationInput = operation("saveNote", {
+      id: "hotfix-note",
+      revision: 0,
+      folderId: "inbox",
+      title: "Keep me",
+      body: "Original",
+      content: null,
+    });
+    await rpc(db, "notes_apply", { p_operation: operationInput });
+    const before = (await db.query("select * from public.notes")).rows;
+    await db.exec("reset role");
+    const patch = await readFile(
+      new URL("./supabase-conflict-hotfix.sql", import.meta.url),
+      "utf8"
+    );
+    await db.exec(patch);
+    await db.exec(patch);
+    const functions = (
+      await db.query(`select pg_get_functiondef(p.oid) as source
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and p.proname in
+      ('notes_save','notes_delete','note_folders_save','note_folders_delete','notes_reorder')`)
+    ).rows;
+    assert.equal(functions.length, 5);
+    for (const { source } of functions) {
+      assert(!source.includes("'40001'"));
+      assert(source.includes("'PT409'"));
+    }
+    await login(db);
+    assert.deepEqual(
+      (await db.query("select * from public.notes")).rows,
+      before
+    );
+    for (const [kind, args] of [
+      ["saveNote", { ...operationInput.args, revision: 999 }],
+      ["deleteNote", { id: "hotfix-note", revision: 999 }],
+      [
+        "saveFolder",
+        { id: "inbox", name: "Inbox", sortKey: 1024, revision: 999 },
+      ],
+      ["deleteFolder", { id: "missing", revision: 999 }],
+      [
+        "reorderNotes",
+        { items: [{ id: "hotfix-note", sortKey: 1024, revision: 999 }] },
+      ],
+    ])
+      await assert.rejects(
+        rpc(db, "notes_apply", { p_operation: operation(kind, args) }),
+        { code: "PT409" }
+      );
+    await assert.rejects(
+      rpc(db, "notes_delete", {
+        p_id: "hotfix-note",
+        p_expected_revision: 999,
+      }),
+      { code: "42501" }
+    );
   } finally {
     await db.close();
   }

@@ -45,7 +45,7 @@ export class SyncCoordinator {
       },
       { signal }
     );
-    this.schedule();
+    this.schedule(this.manager.state?.hasMore ? 250 : undefined);
   }
 
   edited() {
@@ -57,7 +57,6 @@ export class SyncCoordinator {
     delay = this.document.visibilityState === "hidden" ? 600000 : 30000
   ) {
     if (this.stopped) return;
-    if (this.manager.state?.hasMore) delay = 0;
     this.clearTimeout(this.timer);
     this.timer = this.setTimeout(() => {
       if (
@@ -73,12 +72,16 @@ export class SyncCoordinator {
   async run() {
     if (this.stopped) return;
     try {
+      const cursor = this.manager.state?.cursor || 0;
       await this.beforeSync();
-      await this.manager.sync();
+      const updated = await this.manager.sync();
       if (this.stopped) return;
       this.retry = 1000;
       this.onRefresh?.();
-      this.schedule();
+      const progressed = updated && this.manager.state?.cursor > cursor;
+      this.schedule(
+        this.manager.state?.hasMore && progressed ? 250 : undefined
+      );
     } catch (error) {
       if (this.stopped) return;
       this.onError?.(error);

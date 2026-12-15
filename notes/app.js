@@ -1,23 +1,23 @@
-import { SQLRepo } from "./sql-repo.js?v=20261211-4";
-import { DeviceRepo } from "./device-repo.js?v=20261211-4";
-import { NotesManager } from "./notes-manager.js?v=20261211-4";
-import { SyncCoordinator } from "./sync-coordinator.js?v=20261211-4";
+import { SQLRepo } from "./sql-repo.js?v=20261215-1";
+import { DeviceRepo } from "./device-repo.js?v=20261215-1";
+import { NotesManager } from "./notes-manager.js?v=20261215-1";
+import { SyncCoordinator } from "./sync-coordinator.js?v=20261215-1";
 import {
   getAdminAuth,
   rememberNotes,
   signInURL,
-} from "../admin/auth.js?v=20261211-4";
+} from "../admin/auth.js?v=20261215-1";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261211-4";
-import { enableReordering } from "./reorder.js?v=20261211-4";
+} from "./organization.js?v=20261215-1";
+import { enableReordering } from "./reorder.js?v=20261215-1";
 import {
   contentFromText,
   contentText,
   isSafeLink,
-} from "./content.js?v=20261211-4";
+} from "./content.js?v=20261215-1";
 
 const $ = (id) => document.getElementById(id);
 let client;

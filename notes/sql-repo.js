@@ -1,5 +1,5 @@
-import { databaseError, NotesError } from "./errors.js?v=20261211-4";
-import { validateContent } from "./content.js?v=20261211-4";
+import { databaseError, NotesError } from "./errors.js?v=20261215-1";
+import { validateContent } from "./content.js?v=20261215-1";
 
 /** The only runtime module allowed to call Supabase database APIs. */
 export class SQLRepo {

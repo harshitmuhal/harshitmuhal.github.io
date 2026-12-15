@@ -138,7 +138,7 @@ Mutation operation contracts:
 | `deleteFolder` | `id, revision` |
 | `reorderNotes`, `reorderFolders` | `items: [{id, revision, sortKey}]` |
 
-`revision: 0` means create, never overwrite. All edits/deletes/reorders use compare-and-swap against the expected per-record revision. A stale record raises `40001`. Missing folders (`23503`), duplicate names (`23505`), and invalid operations remain explicit failures. Helper functions `notes_save`, `notes_delete`, `note_folders_save`, `note_folders_delete`, `notes_reorder` implement mutations but are **not directly executable by authenticated clients**; they are called inside `notes_apply`.
+`revision: 0` means create, never overwrite. All edits/deletes/reorders use compare-and-swap against the expected per-record revision. A stale record raises `PT409`, which PostgREST returns as HTTP 409. Application conflicts must not use PostgreSQL's `40001` serialization-failure code: PostgREST 14 can retry that code indefinitely on the server. `SQLRepo` normalizes `PT409` into the application's existing actionable-conflict category; the manager persists the conflict and pauses that operation chain. Missing folders (`23503`), duplicate names (`23505`), and invalid operations remain explicit failures. Helper functions `notes_save`, `notes_delete`, `note_folders_save`, `note_folders_delete`, `notes_reorder` implement mutations but are **not directly executable by authenticated clients**; they are called inside `notes_apply`.
 
 The immutable operation UUID is persisted **before** transmission. `notes_apply` locks the owner, checks `(user_id, operation_id)`, verifies a SHA-256 fingerprint of the complete operation, and either returns the stored acknowledgement or performs the mutation and saves its receipt in the same transaction. Reusing an ID with different arguments is rejected. This makes a retry after a lost HTTP response safe. Reorder acknowledgements include every changed revision; folder-deletion acknowledgements also include moved notes. Acknowledgements never advance the pull cursor.
 
@@ -242,6 +242,7 @@ Conflicts do not overwrite remote content automatically. The UI offers recovery 
 - Reconnect: retry pending work / catch up. Hiding a tab flushes dirty work; returning checks for updates when safe.
 - Initial metadata transfer: one 200-record page makes the app usable, then background catch-up. Later cycles process at most 50 pages/200 operations before yielding; further work remains durably queued. Bodies are fetched only on open. Explorer DOM starts at 100 rows, with **Show more notes** adding 100 at a time.
 - Recoverable failures: exponential retry from roughly 2 seconds to 60 seconds plus up to 25% jitter. Schema/session/permission failures pause scheduled retry rather than looping forever. Existing UI retry remains explicit.
+- Successful catch-up can schedule another cycle after 250ms only when the cursor advanced and more metadata remains. Catch-up never overrides an explicit retry delay. A tab that cannot acquire the sync lock returns to its normal polling interval rather than spinning.
 - HTTP cancellation is requested after 20 seconds for Supabase builders that support AbortSignal. Browser suspension can delay timers; polling cannot run with a closed page/browser and is not an authentication/session lifetime policy.
 
 ## Consistency and retention invariants

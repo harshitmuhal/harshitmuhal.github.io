@@ -7,6 +7,13 @@ export class NotesError extends Error {
 }
 
 export function databaseError(error) {
+  // P0001 is already understood by pre-hotfix clients as an actionable conflict.
+  if (error.code === "PT409")
+    return new NotesError(
+      error.message || "This record changed on another device.",
+      "P0001",
+      error
+    );
   if (["PGRST202", "42P01", "42883"].includes(error.code))
     return new NotesError(
       "Notes database upgrade is required. Run notes/supabase-v2.sql before using this version.",

@@ -125,8 +125,18 @@ const browser = await chromium.launch({
     (process.platform === "win32" ? "msedge" : "chromium"),
   headless: true,
 });
+async function localContext(options) {
+  const context = await browser.newContext(options);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  await context.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort()
+  );
+  return context;
+}
 try {
-  const context = await browser.newContext({ serviceWorkers: "block" });
+  const context = await localContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -161,6 +171,9 @@ try {
   await page.locator("#note-title:enabled").waitFor();
   assert.match(await page.locator("#note-body").innerText(), /Body 0/);
   assert.equal(await page.locator("#note-list .note-card").count(), 100);
+  await page.waitForFunction(
+    () => document.querySelector("#note-count").textContent === "205"
+  );
   await page.locator("#load-more-notes").click();
   assert.equal(await page.locator("#note-list .note-card").count(), 200);
   await page.locator("#load-more-notes").click();
@@ -266,7 +279,7 @@ try {
   );
   assert.deepEqual(errors, []);
   await context.close();
-  const guardedContext = await browser.newContext({ serviceWorkers: "block" });
+  const guardedContext = await localContext({ serviceWorkers: "block" });
   const guardedPage = await guardedContext.newPage();
   const guardedErrors = [];
   guardedPage.on("pageerror", (error) => guardedErrors.push(error.message));
@@ -304,7 +317,7 @@ try {
     [844, 390],
   ]) {
     for (const theme of ["light", "dark"]) {
-      const loginContext = await browser.newContext({
+      const loginContext = await localContext({
         viewport: { width, height },
         serviceWorkers: "block",
       });

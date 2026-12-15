@@ -1,4 +1,4 @@
-import { getAdminAuth, signInURL } from "./auth.js?v=20261211-4";
+import { getAdminAuth, signInURL } from "./auth.js?v=20261215-1";
 
 async function init() {
   const status = document.getElementById("admin-auth-status");

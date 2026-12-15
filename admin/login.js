@@ -2,7 +2,7 @@ import {
   getAdminAuth,
   rememberNotes,
   safeDestination,
-} from "./auth.js?v=20261211-4";
+} from "./auth.js?v=20261215-1";
 
 const $ = (id) => document.getElementById(id);
 const destination = safeDestination(

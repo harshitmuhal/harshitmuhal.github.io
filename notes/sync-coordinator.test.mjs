@@ -62,3 +62,39 @@ test("coordinator cadence, autosave, retry and stop lifecycle", async () => {
   await running;
   assert.equal(timers.size, 0);
 });
+
+test("partial catch-up cannot bypass retry backoff or spin while another tab owns sync", async () => {
+  const timers = new Map();
+  let sequence = 0;
+  const manager = {
+    dirty: false,
+    state: { hasMore: true, cursor: 200 },
+    async sync() {
+      throw Object.assign(new Error("Offline"), { code: "NETWORK" });
+    },
+  };
+  const coordinator = new SyncCoordinator(manager, {
+    document: { visibilityState: "visible" },
+    window: {},
+    setTimeout: (fn, delay) => {
+      const id = ++sequence;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  await coordinator.run();
+  assert([...timers.values()].every((timer) => timer.delay >= 2000));
+  await coordinator.run();
+  assert([...timers.values()].every((timer) => timer.delay >= 4000));
+  manager.sync = async () => false;
+  await coordinator.run();
+  assert.equal([...timers.values()][0].delay, 30000);
+  manager.sync = async () => {
+    manager.state.cursor += 200;
+    return true;
+  };
+  await coordinator.run();
+  assert.equal([...timers.values()][0].delay, 250);
+  coordinator.stop();
+});

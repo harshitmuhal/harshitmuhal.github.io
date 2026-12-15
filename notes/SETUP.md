@@ -94,11 +94,22 @@ npm run test:browser
 
 Tests use synthetic data, mock authentication and a PostgreSQL-compatible engine; they never access your actual project. The browser check defaults to Edge on Windows. Set `NOTES_BROWSER_CHANNEL` for another installed Playwright-supported channel.
 
-When releasing, bump the shared `?v=` identifier in `admin/index.html`, `admin/notes/index.html`, `notes/index.html`, template scripts and all runtime module imports. Never mix cached module generations. The current identifier is `20261211-4`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
+When releasing, bump the shared `?v=` identifier in `admin/index.html`, `admin/notes/index.html`, `notes/index.html`, template scripts and all runtime module imports. Never mix cached module generations. The current identifier is `20261215-1`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
 
 All repository files and documentation are public. Do not commit private note backups, tokens, emails or screenshots. See [DESIGN.md](DESIGN.md) for the API/schema details, owner isolation, local-storage privacy and retention/rollback constraints.
 
 ## Operations and verification
+
+### Critical: stale-write retry loops on PostgREST 14
+
+The original per-note migration incorrectly raised SQLSTATE `40001` for application revision conflicts. [Supabase documents that PostgREST 14 can retry these exceptions indefinitely on the server](https://supabase.com/kb/troubleshooting/high-cpu-and-infinite-transaction-retries-when-using-custom-error-codes-in-rpc-functions-77326b), even after the browser disconnects. Rapid repeated “Note changed on another device” logs and high CPU are consistent with this failure. Stopping a local preview or closing tabs does not stop an already-looping server backend.
+
+1. Preserve local drafts and close Notes tabs to avoid starting more stale writes.
+2. Run the entire **`notes/supabase-conflict-hotfix.sql`** in SQL Editor as `postgres`. It transactionally replaces only the five mutation helpers' conflict SQLSTATE with `PT409` (HTTP 409), preserving their definitions, privileges and all note data. It is repeatable. Its verification output must show five rows, each with `unsafe_serialization_error = false` and `http_conflict_error = true`.
+3. Existing loops must then be stopped independently. In Postgres logs find each repeated error's `process_id`. Match it to a current `pg_stat_activity.pid` for the expected `authenticator` backend and Notes operation before terminating that **specific PID** with `select pg_terminate_backend(<confirmed_pid>);`. Do not terminate arbitrary or all database connections. Alternatively, the dashboard's project restart clears looping backends but interrupts connections.
+4. Confirm new conflict logs no longer repeat and recent CPU drops. Publish the frontend conflict/scheduler fixes, then refresh older tabs. Do not clear IndexedDB as a workaround: it can contain unsynced drafts.
+
+Fresh installations should use the corrected `supabase-v2.sql`, which already emits `PT409`. That full migration need not be rerun just for this hotfix. Client-side backoff is a separate safeguard and cannot interrupt server-side retries already in progress. Browser regression tests explicitly block non-local HTTP requests; database tests use local PGlite and synthetic data.
 
 For slow sign-in, distinguish page download, DNS/connection setup, Supabase `/auth/v1/authorize`, Google's page, and the final Auth verification in browser DevTools Network timing. A long DNS phase is a browser/network resolver issue, not evidence of slow application code or database queries. Check VPN/proxy/secure-DNS settings with the network administrator; do not hard-code a Supabase IP or disable TLS verification in the application. The public login avoids a duplicate user-verification request; the protected destination still verifies identity before revealing data.
 

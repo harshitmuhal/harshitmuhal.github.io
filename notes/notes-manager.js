@@ -2,8 +2,8 @@ import {
   contentFromText,
   contentText,
   validateContent,
-} from "./content.js?v=20261211-4";
-import { NotesError } from "./errors.js?v=20261211-4";
+} from "./content.js?v=20261215-1";
+import { NotesError } from "./errors.js?v=20261215-1";
 
 const key = (kind, id) => `${kind}:${id}`;
 
@@ -522,9 +522,15 @@ export class NotesManager {
           });
         } catch (error) {
           if (
-            !["40001", "23505", "23503", "23514", "22023", "P0001"].includes(
-              error.code
-            )
+            ![
+              "PT409",
+              "40001",
+              "23505",
+              "23503",
+              "23514",
+              "22023",
+              "P0001",
+            ].includes(error.code)
           )
             throw error;
           const conflicted = { ...attempted, conflict: error.message };

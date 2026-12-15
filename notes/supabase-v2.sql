@@ -271,7 +271,7 @@ begin
       where user_id = owner_id and id = p_id and revision = p_expected_revision and deleted_at is null
       returning * into saved;
   end if;
-  if saved.id is null then raise exception 'Note changed on another device; reload before saving' using errcode = '40001'; end if;
+  if saved.id is null then raise exception 'Note changed on another device; reload before saving' using errcode = 'PT409'; end if;
   return jsonb_build_object('id', saved.id, 'revision', saved.revision, 'updatedAt', saved.updated_at);
 end;
 $$;
@@ -284,7 +284,7 @@ begin
   update public.notes set deleted_at = clock_timestamp()
     where user_id = owner_id and id = p_id and revision = p_expected_revision and deleted_at is null
     returning revision into new_revision;
-  if not found then raise exception 'Note changed on another device; reload before deleting' using errcode = '40001'; end if;
+  if not found then raise exception 'Note changed on another device; reload before deleting' using errcode = 'PT409'; end if;
   return new_revision;
 end;
 $$;
@@ -308,7 +308,7 @@ begin
       where user_id = owner_id and id = p_id and revision = p_expected_revision and deleted_at is null
       returning revision into new_revision;
   end if;
-  if new_revision is null then raise exception 'Folder changed on another device; reload before saving' using errcode = '40001'; end if;
+  if new_revision is null then raise exception 'Folder changed on another device; reload before saving' using errcode = 'PT409'; end if;
   return new_revision;
 end;
 $$;
@@ -322,7 +322,7 @@ begin
   update public.note_folders set deleted_at = clock_timestamp()
     where user_id = owner_id and id = p_id and revision = p_expected_revision and deleted_at is null
     returning revision into new_revision;
-  if not found then raise exception 'Folder changed on another device; reload before deleting' using errcode = '40001'; end if;
+  if not found then raise exception 'Folder changed on another device; reload before deleting' using errcode = 'PT409'; end if;
   update public.notes set folder_id = 'inbox'
     where user_id = owner_id and folder_id = p_id and deleted_at is null;
   return new_revision;
@@ -347,7 +347,7 @@ begin
       update public.note_folders set sort_key = (item ->> 'sortKey')::bigint
         where user_id = owner_id and id = item ->> 'id' and revision = (item ->> 'revision')::bigint and deleted_at is null;
     end if;
-    if not found then raise exception 'Order changed on another device; reload before moving' using errcode = '40001'; end if;
+    if not found then raise exception 'Order changed on another device; reload before moving' using errcode = 'PT409'; end if;
   end loop;
 end;
 $$;
