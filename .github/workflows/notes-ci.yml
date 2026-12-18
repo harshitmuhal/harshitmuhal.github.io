@@ -1,0 +1,41 @@
+name: Notes CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "notes/**"
+      - "admin/**"
+      - ".github/workflows/notes-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "notes/**"
+      - "admin/**"
+      - ".github/workflows/notes-ci.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: notes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: notes/package-lock.json
+      - name: Install test dependencies
+        run: npm ci
+      - name: Run unit and PostgreSQL tests
+        run: npm test
+      - name: Check formatting
+        run: npm run format:check
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Run browser integration tests
+        env:
+          NOTES_BROWSER_CHANNEL: chromium
+        run: npm run test:browser

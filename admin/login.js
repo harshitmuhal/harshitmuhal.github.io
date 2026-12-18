@@ -2,7 +2,8 @@ import {
   getAdminAuth,
   rememberNotes,
   safeDestination,
-} from "./auth.js?v=20261215-1";
+} from "./auth.js?v=20261218-2";
+import { friendlyError } from "../notes/errors.js?v=20261218-2";
 
 const $ = (id) => document.getElementById(id);
 const destination = safeDestination(
@@ -38,7 +39,7 @@ $("google-login-button").addEventListener("click", async () => {
   } catch (error) {
     $(
       "auth-status"
-    ).textContent = `Could not sign in with Google: ${error.message}`;
+    ).textContent = `Could not sign in with Google: ${friendlyError(error)}`;
   } finally {
     busy(false);
   }
@@ -59,7 +60,7 @@ $("login-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $(
       "auth-status"
-    ).textContent = `Could not send sign-in link: ${error.message}`;
+    ).textContent = `Could not send sign-in link: ${friendlyError(error)}`;
   } finally {
     busy(false);
   }
@@ -91,7 +92,7 @@ async function init() {
   } catch (error) {
     $(
       "auth-status"
-    ).textContent = `Could not initialize sign-in: ${error.message}`;
+    ).textContent = `Could not initialize sign-in: ${friendlyError(error)}`;
     busy(!auth);
   }
 }

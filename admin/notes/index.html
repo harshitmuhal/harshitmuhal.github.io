@@ -12,19 +12,27 @@
     <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
     <script src="/notes/theme.js"></script>
     <link rel="stylesheet" href="/notes/vendor/quill-2.0.3/quill.core.css" />
-    <link rel="stylesheet" href="/notes/style.css?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/device-repo.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/errors.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/content.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/organization.js?v=20261215-1" />
-    <link rel="modulepreload" href="/notes/reorder.js?v=20261215-1" />
+    <link rel="stylesheet" href="/notes/style.css?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/device-repo.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/errors.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/diagnostics.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/diagnostic-event.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/posthog.js?v=20261218-2" />
+    <link
+      rel="modulepreload"
+      href="/notes/request-diagnostics.js?v=20261218-2"
+    />
+    <link rel="modulepreload" href="/admin/auth.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/content.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/organization.js?v=20261218-2" />
+    <link rel="modulepreload" href="/notes/reorder.js?v=20261218-2" />
     <script src="/notes/config.js" defer></script>
     <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
     <script src="/notes/vendor/quill-2.0.3/quill.js" defer></script>
-    <script type="module" src="/notes/app.js?v=20261215-1"></script>
+    <script type="module" src="/notes/app.js?v=20261218-2"></script>
   </head>
   <body>
     <svg
@@ -277,7 +285,7 @@
           </div>
           <span id="account" class="account"></span>
           <div class="account-actions">
-            <button id="sign-out" class="quiet">
+            <button id="sign-out" type="button" class="quiet">
               <svg class="icon" aria-hidden="true">
                 <use href="#icon-exit" /></svg
               >Sign out
@@ -595,6 +603,56 @@
           </button>
           <button id="cancel-link" type="button" class="quiet">Cancel</button>
           <button type="submit" class="primary">Save link</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="switcher-dialog"
+      class="switcher-dialog"
+      aria-labelledby="switcher-title"
+    >
+      <h2 id="switcher-title" class="sr-only">Quick switcher</h2>
+      <label class="sr-only" for="switcher-input">Jump to note or folder</label>
+      <input
+        id="switcher-input"
+        type="search"
+        placeholder="Jump to a note or folder... (Ctrl/Cmd+K)"
+        autocomplete="off"
+      />
+      <div
+        id="switcher-list"
+        class="switcher-list"
+        role="listbox"
+        aria-label="Matching notes and folders"
+      ></div>
+      <p id="switcher-empty" class="dialog-help" hidden>
+        No matching notes or folders.
+      </p>
+      <div class="dialog-actions">
+        <button id="close-switcher" type="button" class="quiet">Close</button>
+      </div>
+    </dialog>
+    <dialog
+      id="sign-out-dialog"
+      aria-labelledby="sign-out-title"
+      aria-describedby="sign-out-message"
+    >
+      <form method="dialog">
+        <h2 id="sign-out-title">Sign out?</h2>
+        <p id="sign-out-message" class="dialog-help"></p>
+        <label class="remember-device">
+          <input id="sign-out-all-devices" type="checkbox" /> Sign out of all
+          devices
+        </label>
+        <div class="dialog-actions">
+          <button value="cancel" class="quiet" autofocus>Cancel</button>
+          <button
+            id="confirm-sign-out"
+            value="confirm"
+            class="destructive-button"
+          >
+            Sign out
+          </button>
         </div>
       </form>
     </dialog>

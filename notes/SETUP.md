@@ -94,11 +94,25 @@ npm run test:browser
 
 Tests use synthetic data, mock authentication and a PostgreSQL-compatible engine; they never access your actual project. The browser check defaults to Edge on Windows. Set `NOTES_BROWSER_CHANNEL` for another installed Playwright-supported channel.
 
-When releasing, bump the shared `?v=` identifier in `admin/index.html`, `admin/notes/index.html`, `notes/index.html`, template scripts and all runtime module imports. Never mix cached module generations. The current identifier is `20261215-1`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
+When releasing, bump the shared `?v=` identifier in `admin/index.html`, `admin/notes/index.html`, `notes/index.html`, template scripts and all runtime module imports. Never mix cached module generations. The current identifier is `20261218-2`. Retain the upstream library licenses when updating versioned vendor directories. If a stale tab reports a missing export, preserve unsaved text and hard-refresh; do not clear all storage as a first remedy.
 
 All repository files and documentation are public. Do not commit private note backups, tokens, emails or screenshots. See [DESIGN.md](DESIGN.md) for the API/schema details, owner isolation, local-storage privacy and retention/rollback constraints.
 
 ## Operations and verification
+
+### PostHog diagnostics
+
+The public token and US ingestion host supplied by the setup wizard live in `notes/posthog.js`. A personal API key must never be added here. After Supabase verifies the account, diagnostic events use the Supabase user UUID and PostHog's person profile receives that account's verified email. Find a person by email in PostHog to inspect their errors/events. Email is a profile property, not repeated in each error or local log; typed login email is never used for identification. Sign-out/account changes reset attribution, without deleting historical PostHog records.
+
+Email is personal data: disclose its use for product diagnostics in the product privacy notice, restrict PostHog project access, and configure appropriate retention/deletion policies. The integration still excludes note/folder identifiers, contents, search terms, arbitrary errors/stacks and full URLs. Automatic interaction capture, replay, pageviews and console capture remain disabled; person profiles are enabled only for identified users. The outgoing allowlist accepts only the verified email on controlled profile events, not arbitrary event properties. No telemetry control is shown in the Notes UI.
+
+In PostHog **Activity**, filter for `notes.request.failed` and inspect `operation`, `code`, `durationMs`, `timeoutMs`, `requestId`, `online`, `visibility`, `browser`, and `release`. Request failures and uncaught application errors also produce sanitized **Error Tracking** records, grouped by operation/category rather than private error messages. Relevant operations include `notes_get_changes`, `notes_apply`, `notes_search`, `note.load`, `auth.session`, `auth.user`, `auth.email` and `auth.google`. Auth refresh and HTTP status are recorded at the transport layer (`notes.transport.failed` / `notes.transport.finished`).
+
+`TIMEOUT` means the browser/request deadline expired; HTTP status and PostgreSQL errors remain separate. The deadline is now 30 seconds. `request.started` and `request.failed/finished` use a local random correlation ID; a successful subsequent request produces `request.recovered`. Resource timings such as `dnsMs` appear only when the browser exposes them—`timing: unavailable` is common for cross-origin Supabase requests. Do not infer the network cause solely from the timeout banner.
+
+The latest 50 events also remain in **DevTools → Application → Local Storage → `hm-notes-diagnostics`**, separately for localhost and production. Legacy log descriptions are removed on reading/writing with the new logger. Ad blockers, offline devices or a failed PostHog loader can prevent remote delivery; saving must still work. Remote events are deduplicated and capped, so neither PostHog nor the local ring is an exhaustive audit log. Earlier browser events are not backfilled automatically. No claim is made that data has reached the live PostHog dashboard merely because local integration tests passed.
+
+Browser tests intercept the PostHog SDK/ingestion for verification and block other non-local traffic. Tests verify the authenticated UUID on errors and the verified email on its controlled profile event, while synthetic note contents, callback tokens and arbitrary email fields are excluded. Local logs remain identity-free. Account switching/sign-out tests verify identity isolation, and a handled sync timeout/recovery is reproduced. A one-off compatibility check against the actual public SDK can be performed with ingestion intercepted; never run error/load tests against production Supabase to generate telemetry.
 
 ### Critical: stale-write retry loops on PostgREST 14
 
@@ -113,7 +127,7 @@ Fresh installations should use the corrected `supabase-v2.sql`, which already em
 
 For slow sign-in, distinguish page download, DNS/connection setup, Supabase `/auth/v1/authorize`, Google's page, and the final Auth verification in browser DevTools Network timing. A long DNS phase is a browser/network resolver issue, not evidence of slow application code or database queries. Check VPN/proxy/secure-DNS settings with the network administrator; do not hard-code a Supabase IP or disable TLS verification in the application. The public login avoids a duplicate user-verification request; the protected destination still verifies identity before revealing data.
 
-Keep tombstones and operation receipts until a retention/rebootstrap protocol is implemented. Monitor database/index size, receipt growth, per-account write contention, slow substring queries (especially fewer than three characters), request latency/error rates and unsynced/conflict status. Never log private note bodies, tokens or emails as telemetry.
+Keep tombstones and operation receipts until a retention/rebootstrap protocol is implemented. Monitor database/index size, receipt growth, per-account write contention, slow substring queries (especially fewer than three characters), request latency/error rates and unsynced/conflict status. Never log private note bodies or tokens; the verified email is restricted to the controlled PostHog profile update described above.
 
 For rollout verification, use two browser profiles: edit unrelated notes concurrently, then edit the same note and recover the conflict. Simulate cloud connectivity loss and reload, verify draft recovery/retry, and check deletion, folder moves, ordering and sign-out clearing across profiles. SQL tests use a PostgreSQL-compatible engine with mock auth roles; verify permissions against the hosted Supabase project separately.
 

@@ -71,20 +71,21 @@ export class SyncCoordinator {
 
   async run() {
     if (this.stopped) return;
+    const started = performance.now();
     try {
       const cursor = this.manager.state?.cursor || 0;
       await this.beforeSync();
       const updated = await this.manager.sync();
       if (this.stopped) return;
       this.retry = 1000;
-      this.onRefresh?.();
+      this.onRefresh?.({ updated, durationMs: performance.now() - started });
       const progressed = updated && this.manager.state?.cursor > cursor;
       this.schedule(
         this.manager.state?.hasMore && progressed ? 250 : undefined
       );
     } catch (error) {
       if (this.stopped) return;
-      this.onError?.(error);
+      this.onError?.(error, { durationMs: performance.now() - started });
       if (["SCHEMA", "SESSION", "42501"].includes(error.code)) return;
       this.retry = Math.min(this.retry * 2, 60000);
       this.schedule(this.retry + Math.floor((Math.random() * this.retry) / 4));

@@ -1,5 +1,6 @@
-import { databaseError, NotesError } from "./errors.js?v=20261215-1";
-import { validateContent } from "./content.js?v=20261215-1";
+import { databaseError, NotesError } from "./errors.js?v=20261218-2";
+import { validateContent } from "./content.js?v=20261218-2";
+import { traceRequest } from "./request-diagnostics.js?v=20261218-2";
 
 /** The only runtime module allowed to call Supabase database APIs. */
 export class SQLRepo {
@@ -10,8 +11,13 @@ export class SQLRepo {
   async rpc(name, parameters) {
     let query = this.client.rpc(name, parameters);
     if (query.abortSignal)
-      query = query.abortSignal(AbortSignal.timeout(20000));
-    const { data, error } = await query;
+      query = query.abortSignal(AbortSignal.timeout(30000));
+    let data, error;
+    try {
+      ({ data, error } = await traceRequest(name, () => query));
+    } catch (caught) {
+      throw databaseError(caught);
+    }
     if (error) throw databaseError(error);
     return data;
   }
@@ -69,8 +75,13 @@ export class SQLRepo {
       .is("deleted_at", null)
       .maybeSingle();
     if (query.abortSignal)
-      query = query.abortSignal(AbortSignal.timeout(20000));
-    const { data, error } = await query;
+      query = query.abortSignal(AbortSignal.timeout(30000));
+    let data, error;
+    try {
+      ({ data, error } = await traceRequest("note.load", () => query));
+    } catch (caught) {
+      throw databaseError(caught);
+    }
     if (error) throw databaseError(error);
     if (!data)
       throw new NotesError(

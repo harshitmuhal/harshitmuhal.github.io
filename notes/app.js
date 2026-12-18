@@ -1,23 +1,31 @@
-import { SQLRepo } from "./sql-repo.js?v=20261215-1";
-import { DeviceRepo } from "./device-repo.js?v=20261215-1";
-import { NotesManager } from "./notes-manager.js?v=20261215-1";
-import { SyncCoordinator } from "./sync-coordinator.js?v=20261215-1";
+import { SQLRepo } from "./sql-repo.js?v=20261218-2";
+import { DeviceRepo } from "./device-repo.js?v=20261218-2";
+import { NotesManager } from "./notes-manager.js?v=20261218-2";
+import { SyncCoordinator } from "./sync-coordinator.js?v=20261218-2";
 import {
   getAdminAuth,
   rememberNotes,
   signInURL,
-} from "../admin/auth.js?v=20261215-1";
+} from "../admin/auth.js?v=20261218-2";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261215-1";
-import { enableReordering } from "./reorder.js?v=20261215-1";
+} from "./organization.js?v=20261218-2";
+import { enableReordering } from "./reorder.js?v=20261218-2";
 import {
   contentFromText,
   contentText,
   isSafeLink,
-} from "./content.js?v=20261215-1";
+} from "./content.js?v=20261218-2";
+import {
+  friendlyError,
+  isTransientNetworkError,
+} from "./errors.js?v=20261218-2";
+import { recordDiagnostic } from "./diagnostics.js?v=20261218-2";
+import { diagnosticError } from "./diagnostic-event.js?v=20261218-2";
+import { traceRequest } from "./request-diagnostics.js?v=20261218-2";
+import { setTelemetryUser } from "./posthog.js?v=20261218-2";
 
 const $ = (id) => document.getElementById(id);
 let client;
@@ -38,6 +46,7 @@ let searchHasMore = false;
 let searchLoading = false;
 let signingOut = false;
 let pendingEditorDraft = null;
+let transientBanner = false;
 let ready = false;
 let loading = false;
 let sessionVersion = 0;
@@ -90,6 +99,7 @@ $("toggle-theme").addEventListener("click", () => {
     document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = theme;
   updateThemeButton();
+
   try {
     localStorage.setItem("hm-notes-theme", theme);
   } catch (error) {
@@ -146,6 +156,17 @@ $("quick-new-note").addEventListener("click", () => {
   $("new-note").click();
 });
 document.addEventListener("keydown", (event) => {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    event.key.toLowerCase() === "k" &&
+    ready &&
+    !$("workspace").hidden
+  ) {
+    event.preventDefault();
+    openSwitcher();
+    return;
+  }
   if (
     event.key === "Tab" &&
     mobileLayout.matches &&
@@ -210,12 +231,14 @@ function updateNoteLabel() {
   document.title = `${title} | Personal vault`;
 }
 
-function showError(message) {
+function showError(message, transient = false) {
+  transientBanner = transient;
   $("workspace-error").textContent = message;
   $("workspace-error").hidden = false;
 }
 
 function clearError() {
+  transientBanner = false;
   $("workspace-error").hidden = true;
   $("workspace-error").textContent = "";
 }
@@ -234,6 +257,10 @@ function status(state) {
   $("sync-status").dataset.state = state;
   $("retry").hidden = state !== "error";
   $("reload").hidden = state !== "conflict";
+  if (state === "saved" && !store?.conflict && transientBanner) {
+    recordDiagnostic("sync.recovered");
+    clearError();
+  }
 }
 
 async function save() {
@@ -244,10 +271,12 @@ async function save() {
     await current.save();
     if (store === current && !current.conflict) clearError();
   } catch (error) {
-    if (store === current)
-      showError(
-        `Could not save: ${error.message} Keep this tab open and retry syncing. Copy unsaved text somewhere safe before leaving.`
-      );
+    if (store === current) {
+      recordDiagnostic("save.error", {
+        ...diagnosticError(error),
+      });
+      showError(friendlyError(error), isTransientNetworkError(error));
+    }
   }
 }
 
@@ -281,7 +310,8 @@ async function action(work) {
     return await work();
   } catch (error) {
     status("error");
-    showError(error.message);
+    recordDiagnostic("app.error", diagnosticError(error));
+    showError(friendlyError(error), isTransientNetworkError(error));
   }
 }
 
@@ -323,6 +353,7 @@ function announceMove(message) {
 
 async function applyOrder(kind, ids) {
   await store.reorder(kind, ids);
+
   changed();
   renderCategories();
   renderNotes();
@@ -678,7 +709,7 @@ async function renderEditor() {
       item = await current.getNote(id);
     } catch (error) {
       if (current === store && version === editorVersion)
-        showError(error.message);
+        showError(friendlyError(error), isTransientNetworkError(error));
       return;
     }
     if (current !== store || version !== editorVersion || selectedNote !== id)
@@ -1104,7 +1135,8 @@ async function loadCloud(force = false) {
     $("reload").hidden = !current.conflict;
   } catch (error) {
     if (current !== store) return;
-    showError(`Could not sync cloud notes: ${error.message}`);
+    recordDiagnostic("sync.error", diagnosticError(error));
+    showError(friendlyError(error), isTransientNetworkError(error));
     $("sync-status").textContent = "Could not load vault";
     $("sync-status").dataset.state = "error";
     $("retry").hidden = false;
@@ -1166,6 +1198,7 @@ async function applySession(session) {
   $("workspace").hidden = true;
   $("admin-auth-panel").hidden = false;
   if (!session) return;
+
   const remember = rememberNotes();
   const namespace = `${new URL(window.NOTES_CONFIG.supabaseUrl).hostname}-${
     session.user.id
@@ -1177,7 +1210,12 @@ async function applySession(session) {
     onStatus: (state, error) => {
       if (version !== sessionVersion) return;
       status(state);
-      if (error) showError(error.message);
+      if (error) {
+        recordDiagnostic("sync.status_error", {
+          ...diagnosticError(error),
+        });
+        showError(friendlyError(error), isTransientNetworkError(error));
+      }
       if (state === "conflict")
         showError(
           "Some changes conflict with another device. Local drafts are preserved. Use Resolve conflicts; unrelated notes can still sync."
@@ -1188,18 +1226,30 @@ async function applySession(session) {
     await store.open();
   } catch (error) {
     if (version === sessionVersion)
-      $("admin-auth-status").textContent = error.message;
+      $("admin-auth-status").textContent = friendlyError(error);
     return;
   }
   if (version !== sessionVersion) return;
   coordinator = new SyncCoordinator(store, {
     beforeSync: flushEditorDraft,
     canRefresh: () => !isEditing(),
-    onError: (error) => {
-      if (version === sessionVersion) showError(error.message);
+    onError: (error, meta) => {
+      if (version !== sessionVersion) return;
+      recordDiagnostic("sync.error", {
+        ...diagnosticError(error),
+        durationMs: meta?.durationMs,
+      });
+      showError(friendlyError(error), isTransientNetworkError(error));
     },
-    onRefresh: () => {
-      if (version === sessionVersion) refreshView();
+    onRefresh: (meta) => {
+      if (version !== sessionVersion) return;
+      if (meta?.updated)
+        recordDiagnostic("sync.updated", { durationMs: meta.durationMs });
+      if (!store?.conflict && transientBanner) {
+        recordDiagnostic("sync.recovered");
+        clearError();
+      }
+      refreshView();
     },
   });
   render();
@@ -1233,9 +1283,9 @@ async function applySession(session) {
 $("new-note").addEventListener("click", () =>
   action(async () => {
     if (!ready) return;
-    selectedNote = await store.createNote(
-      activeCategory === "all" ? "inbox" : activeCategory
-    );
+    const folderId = activeCategory === "all" ? "inbox" : activeCategory;
+    selectedNote = await store.createNote(folderId);
+
     $("search").value = "";
     searchMatches = null;
     searchHasMore = false;
@@ -1266,6 +1316,7 @@ $("note-category").addEventListener("change", () =>
     if (!ready || !item) return;
     const categoryId = $("note-category").value;
     await store.editNote(item.id, { categoryId });
+
     activeCategory = categoryId;
     changed();
     render();
@@ -1290,6 +1341,7 @@ $("delete-note").addEventListener("click", () =>
     )
       return;
     await store.deleteNote(noteId);
+
     selectedNote = visibleNotes()[0]?.id || null;
     changed();
     render();
@@ -1321,6 +1373,7 @@ $("search").addEventListener("input", () => {
           searchOffset = page.length;
           searchHasMore = page.length === 100;
           searchMatches = matches;
+
           renderNotes();
         }),
       250
@@ -1419,6 +1472,7 @@ $("category-form").addEventListener("submit", (event) => {
     } else {
       activeCategory = crypto.randomUUID();
       await store.saveFolder(activeCategory, name);
+
       selectedNote = null;
     }
     changed();
@@ -1449,6 +1503,7 @@ $("delete-category").addEventListener("click", () =>
     )
       return;
     await store.deleteFolder(categoryId);
+
     activeCategory = "inbox";
     changed();
     render();
@@ -1471,30 +1526,67 @@ $("reload").addEventListener("click", async () => {
   )
     return;
   if (store !== current || store?.generation !== generation) return;
+
   loadCloud(true);
 });
+function promptSignOut(dirty) {
+  if (confirmPending) return Promise.resolve(null);
+  confirmPending = true;
+  const dialog = $("sign-out-dialog");
+  $("sign-out-title").textContent = dirty
+    ? "Sign out with unsaved changes?"
+    : "Sign out?";
+  $("sign-out-message").textContent = dirty
+    ? "Your draft is not saved. Copy unsaved text somewhere safe before signing out or it will be discarded."
+    : "Signing out clears saved notes from this browser.";
+  $("sign-out-all-devices").checked = false;
+  $("confirm-sign-out").textContent = dirty
+    ? "Discard and sign out"
+    : "Sign out";
+  dialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => {
+        confirmPending = false;
+        resolve(
+          dialog.returnValue === "confirm"
+            ? { allDevices: $("sign-out-all-devices").checked }
+            : null
+        );
+      },
+      { once: true }
+    );
+    dialog.showModal();
+  });
+}
+
 $("sign-out").addEventListener("click", async () => {
   if (store?.pending) await save();
   const current = store;
   const generation = store?.generation;
-  if (
-    store?.dirty &&
-    !(await confirmAction(
-      "Sign out with unsaved changes?",
-      "Your draft is not saved. Copy unsaved text somewhere safe before signing out or it will be discarded.",
-      "Discard and sign out"
-    ))
-  )
-    return;
+  const choice = await promptSignOut(Boolean(store?.dirty));
+  if (!choice) return;
   if (store !== current || store?.generation !== generation) return;
+  const scope = choice.allDevices ? "global" : "local";
   let signedOut = false;
   try {
     coordinator?.stop();
     signingOut = true;
     const localStore = store;
-    const { error } = await client.auth.signOut();
+    const { error } =
+      scope === "global"
+        ? await traceRequest("auth.signout", () =>
+            client.auth.signOut({ scope: "global" })
+          )
+        : await traceRequest("auth.signout", () =>
+            client.auth.signOut({ scope: "local" })
+          );
     if (error) throw error;
     signedOut = true;
+
+    recordDiagnostic("auth.signout", { scope });
+    setTelemetryUser(null);
     if (localStore) {
       await localStore.tail;
       await localStore.clearDevice();
@@ -1507,12 +1599,120 @@ $("sign-out").addEventListener("click", async () => {
       location.replace(signInURL("/admin/notes/", "clearing"));
     } else {
       coordinator?.start();
-      showError(`Could not sign out: ${error.message}`);
+      showError(friendlyError(error), isTransientNetworkError(error));
     }
   } finally {
     signingOut = false;
   }
 });
+
+let switcherIndex = 0;
+let switcherItems = [];
+
+function renderSwitcher() {
+  if (!store) return;
+  const query = $("switcher-input").value.trim().toLowerCase();
+  const folderNames = new Map(
+    store.data.categories.map((folder) => [folder.id, folder.name])
+  );
+  const folders = [{ id: "all", name: "All notes" }, ...store.data.categories]
+    .filter((folder) => !query || folder.name.toLowerCase().includes(query))
+    .map((folder) => ({
+      kind: "folder",
+      id: folder.id,
+      label: folder.name,
+      meta: "Folder",
+    }));
+  const notes = orderedNotes(store.data)
+    .filter(
+      (item) =>
+        !query ||
+        `${item.title}\n${item.body || item.preview || ""}`
+          .toLowerCase()
+          .includes(query)
+    )
+    .slice(0, 30)
+    .map((item) => ({
+      kind: "note",
+      id: item.id,
+      folderId: item.categoryId,
+      label: item.title.trim() || "Untitled note",
+      meta: folderNames.get(item.categoryId) || "Inbox",
+    }));
+  switcherItems = [...notes, ...folders].slice(0, 40);
+  switcherIndex = Math.min(
+    switcherIndex,
+    Math.max(0, switcherItems.length - 1)
+  );
+  $("switcher-empty").hidden = switcherItems.length > 0;
+  $("switcher-list").replaceChildren(
+    ...switcherItems.map((entry, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "switcher-item";
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", String(index === switcherIndex));
+      const label = document.createElement("span");
+      label.textContent = entry.label;
+      const meta = document.createElement("small");
+      meta.textContent = entry.meta;
+      button.append(label, meta);
+      button.addEventListener("click", () => selectSwitcherItem(entry));
+      return button;
+    })
+  );
+}
+
+function selectSwitcherItem(entry) {
+  if (!entry || !store) return;
+
+  $("switcher-dialog").close();
+  if (entry.kind === "folder") {
+    activeCategory = entry.id;
+    selectedNote = visibleNotes()[0]?.id || null;
+  } else {
+    if (activeCategory !== "all" && activeCategory !== entry.folderId)
+      activeCategory = entry.folderId;
+    selectedNote = entry.id;
+  }
+  render();
+  if (mobileLayout.matches) setSidebarOpen(false);
+}
+
+function openSwitcher() {
+  if (!ready || !store) return;
+  const dialog = $("switcher-dialog");
+  if (dialog.open) return;
+  $("switcher-input").value = "";
+  switcherIndex = 0;
+  renderSwitcher();
+  dialog.showModal();
+  $("switcher-input").focus();
+}
+
+$("switcher-input").addEventListener("input", () => {
+  switcherIndex = 0;
+  renderSwitcher();
+});
+$("switcher-input").addEventListener("keydown", (event) => {
+  if (!switcherItems.length) return;
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    switcherIndex = (switcherIndex + 1) % switcherItems.length;
+    renderSwitcher();
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    switcherIndex =
+      (switcherIndex - 1 + switcherItems.length) % switcherItems.length;
+    renderSwitcher();
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    selectSwitcherItem(switcherItems[switcherIndex]);
+  }
+});
+$("close-switcher").addEventListener("click", () =>
+  $("switcher-dialog").close()
+);
 
 window.addEventListener("beforeunload", (event) => {
   if (store?.dirty || pendingEditorDraft?.store === store) {
@@ -1558,9 +1758,9 @@ async function init() {
     const session = await auth.requireSession();
     if (session) await applySession(session);
   } catch (error) {
-    $(
-      "admin-auth-status"
-    ).textContent = `Could not open Notes: ${error.message}`;
+    $("admin-auth-status").textContent = `Could not open Notes: ${friendlyError(
+      error
+    )}`;
   }
 }
 

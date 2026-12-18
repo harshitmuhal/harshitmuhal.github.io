@@ -6,6 +6,43 @@ export class NotesError extends Error {
   }
 }
 
+export function isTimeoutError(error) {
+  const source = error?.cause || error;
+  const name = source?.name || "";
+  const message = String(source?.message || "");
+  return (
+    name === "TimeoutError" ||
+    name === "AbortError" ||
+    /signal timed out|aborted|timeout/i.test(message)
+  );
+}
+
+export function isTransientNetworkError(error) {
+  const code = error?.code || "";
+  const name = error?.name || "";
+  const message = String(error?.message || "");
+  return (
+    isTimeoutError(error) ||
+    code === "NETWORK" ||
+    name === "TypeError" ||
+    name === "AuthRetryableFetchError" ||
+    /failed to fetch|networkerror|load failed|offline/i.test(message)
+  );
+}
+
+export function friendlyError(error) {
+  if (isTimeoutError(error))
+    return "The cloud request timed out. Pending edits have not been discarded. Check your connection and retry; background sync will also retry.";
+  if (
+    error?.code === "NETWORK" ||
+    /failed to fetch|networkerror|load failed/i.test(
+      String(error?.message || "")
+    )
+  )
+    return "The cloud connection is unavailable. Pending edits have not been discarded. Check your connection and retry.";
+  return error?.message || "An unexpected sync error occurred.";
+}
+
 export function databaseError(error) {
   // P0001 is already understood by pre-hotfix clients as an actionable conflict.
   if (error.code === "PT409")
@@ -20,6 +57,8 @@ export function databaseError(error) {
       "SCHEMA",
       error
     );
+  if (isTimeoutError(error))
+    return new NotesError(friendlyError(error), "NETWORK", error);
   return new NotesError(
     error.message || "The database request failed.",
     error.code || "NETWORK",

@@ -26,7 +26,9 @@ await login(db);
 let offline = false;
 let authenticated = true;
 let verificationOffline = false;
-const mock = `window.supabase={createClient:()=>({auth:{onAuthStateChange(callback){window.__authEvent=callback;return {data:{subscription:{unsubscribe(){}}}}},async getSession(){return fetch('/test/auth').then(r=>r.json())},async getUser(){return fetch('/test/user').then(r=>r.json())},async signOut(){return fetch('/test/signout').then(r=>r.json())}},async rpc(name,args={}){return fetch('/test/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json())},from(){let id;const q={select(){return q},eq(k,v){id=v;return q},is(){return q},async maybeSingle(){return fetch('/test/note?id='+encodeURIComponent(id)).then(r=>r.json())}};return q}})};`;
+let lastSignOutScope = null;
+let timeoutChanges = false;
+const mock = `window.supabase={createClient:()=>({auth:{onAuthStateChange(callback){window.__authEvent=callback;return {data:{subscription:{unsubscribe(){}}}}},async getSession(){return fetch('/test/auth').then(r=>r.json())},async getUser(){return fetch('/test/user').then(r=>r.json())},async signOut(opts){return fetch('/test/signout?scope='+encodeURIComponent(opts?.scope||'local')).then(r=>r.json())}},async rpc(name,args={}){return fetch('/test/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json())},from(){let id;const q={select(){return q},eq(k,v){id=v;return q},is(){return q},async maybeSingle(){return fetch('/test/note?id='+encodeURIComponent(id)).then(r=>r.json())}};return q}})};`;
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://test");
@@ -34,7 +36,10 @@ const server = createServer(async (req, res) => {
       type = "text/javascript";
     if (["/test/auth", "/test/user", "/test/signout"].includes(url.pathname)) {
       res.setHeader("content-type", "application/json");
-      if (url.pathname === "/test/signout") authenticated = false;
+      if (url.pathname === "/test/signout") {
+        authenticated = false;
+        lastSignOutScope = url.searchParams.get("scope") || "local";
+      }
       if (url.pathname === "/test/user" && verificationOffline) {
         res.end(
           JSON.stringify({
@@ -79,6 +84,17 @@ const server = createServer(async (req, res) => {
           let input = "";
           for await (const chunk of req) input += chunk;
           const { name, args } = JSON.parse(input);
+          if (timeoutChanges && name === "notes_get_changes") {
+            res.end(
+              JSON.stringify({
+                error: {
+                  name: "TimeoutError",
+                  message: "signal timed out PRIVATE_TELEMETRY_CANARY",
+                },
+              })
+            );
+            return;
+          }
           data = await rpc(db, name, args);
         }
         res.end(JSON.stringify({ data }));
@@ -145,7 +161,10 @@ try {
   assert.equal(await page.locator("#note-title").inputValue(), "Note 0");
   assert.match(await page.locator("#note-body").innerText(), /Body 0/);
   await page.locator("#sign-out").click();
+  await page.locator("#sign-out-dialog").waitFor({ state: "visible" });
+  await page.locator("#confirm-sign-out").click();
   await page.locator("#auth-screen").waitFor({ state: "visible" });
+  assert.equal(lastSignOutScope, "local");
   const counts = await page.evaluate(async () => {
     const opening = indexedDB.open(
       `hm-notes-test.invalid-${"11111111-1111-4111-8111-111111111111"}`
@@ -254,11 +273,13 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#note-body").textContent.includes("offline draft")
   );
+  await page.locator("#retry").waitFor({ state: "visible" });
   offline = false;
   await page.locator("#retry").click();
   await page.waitForFunction(
     () => document.querySelector("#sync-status").dataset.state === "saved"
   );
+  assert.equal(await page.locator("#workspace-error").isVisible(), false);
   assert.match(
     (await db.query("select body from public.notes where id='n0'")).rows[0]
       .body,
@@ -270,6 +291,25 @@ try {
       (e) => e.textContent === "Note 204"
     )
   );
+  await page.locator("#search").fill("");
+  await page.keyboard.press("Control+k");
+  await page.locator("#switcher-dialog").waitFor({ state: "visible" });
+  await page.locator("#switcher-input").fill("Note 15");
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll("#switcher-list .switcher-item")).some(
+      (el) => el.textContent.includes("Note 15")
+    )
+  );
+  await page.locator("#switcher-input").press("Enter");
+  await page.waitForFunction(
+    () => document.querySelector("#note-title").value === "Note 15"
+  );
+  assert.equal(await page.locator("#open-diagnostics").count(), 0);
+  assert.equal(await page.locator("#sign-out-all").count(), 0);
+  const diagRaw = await page.evaluate(
+    () => localStorage.getItem("hm-notes-diagnostics") || ""
+  );
+  assert(!diagRaw.includes("offline draft"));
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(
@@ -277,6 +317,15 @@ try {
     ),
     false
   );
+  if (!(await page.locator("#sign-out").isVisible()))
+    await page.locator("#toggle-sidebar").click();
+  await page.locator("#sign-out").click();
+  await page.locator("#sign-out-dialog").waitFor({ state: "visible" });
+  await page.locator("#sign-out-all-devices").check();
+  await page.locator("#confirm-sign-out").click();
+  await page.locator("#auth-screen").waitFor({ state: "visible" });
+  assert.equal(lastSignOutScope, "global");
+  authenticated = true;
   assert.deepEqual(errors, []);
   await context.close();
   const guardedContext = await localContext({ serviceWorkers: "block" });
@@ -309,6 +358,139 @@ try {
   assert.deepEqual(guardedErrors, []);
   await guardedContext.close();
   authenticated = true;
+  const telemetryContext = await localContext({ serviceWorkers: "block" });
+  const telemetryPayloads = [];
+  await telemetryContext.route(
+    "https://us-assets.i.posthog.com/static/array.js",
+    async (route) => {
+      const body = `
+      window.posthog = { init(token, config) {
+        window.__posthogConfig = config;
+        const emit = (event, properties) => {
+          const clean = config.before_send({event, properties: {
+            ...properties, $current_url: location.href, $referrer: 'PRIVATE_TELEMETRY_CANARY',
+            $title: document.title, $set: {email: 'test@example.invalid'}
+          }});
+          if(clean) fetch('https://us.i.posthog.com/i/v0/e/', {method:'POST', body:JSON.stringify(clean)});
+        };
+        this.capture = (name, props) => emit(name, props);
+        this.captureException = (error, props) => emit('$exception', {...props, $exception_list:[{value:error.message, stacktrace:{frames:[{filename:location.href}]}}]});
+        this.reset = () => { window.__identityResets = (window.__identityResets || 0) + 1; };
+        this.identify = (id, properties) => { window.__identifiedEmail = properties.email; emit('$identify', {distinct_id:id,$set:properties}); };
+        emit('$pageview', {access_token:'PRIVATE_TELEMETRY_CANARY'});
+        config.loaded(this);
+      }};
+    `;
+      await route.fulfill({ contentType: "text/javascript", body });
+    }
+  );
+  await telemetryContext.route("https://us.i.posthog.com/**", async (route) => {
+    const body = route.request().postData();
+    if (body) telemetryPayloads.push(body);
+    await route.fulfill({
+      contentType: "application/json",
+      body: '{"status":1}',
+    });
+  });
+  const telemetryPage = await telemetryContext.newPage();
+  timeoutChanges = true;
+  await telemetryPage.goto(
+    `http://127.0.0.1:${
+      server.address().port
+    }/admin/notes/?test=PRIVATE_TELEMETRY_CANARY#access_token=PRIVATE_TELEMETRY_CANARY`
+  );
+  await telemetryPage.locator("#retry:visible").waitFor();
+  assert.match(
+    await telemetryPage.locator("#workspace-error").textContent(),
+    /cloud request timed out/i
+  );
+  assert(
+    !(await telemetryPage.locator("#workspace-error").textContent()).includes(
+      "TimeoutError:"
+    )
+  );
+  await telemetryPage.waitForFunction(() => window.posthog?.captureException);
+  await telemetryPage.waitForFunction(async () => {
+    const { getDiagnostics } = await import("/notes/diagnostics.js");
+    return getDiagnostics().some(
+      (entry) =>
+        entry.event === "request.failed" &&
+        entry.operation === "notes_get_changes" &&
+        entry.code === "TIMEOUT"
+    );
+  });
+  timeoutChanges = false;
+  await telemetryPage.locator("#retry").click();
+  await telemetryPage.waitForFunction(
+    () => document.querySelector("#sync-status").dataset.state === "saved"
+  );
+  assert.equal(
+    await telemetryPage.locator("#workspace-error").isVisible(),
+    false
+  );
+  // Wait on a positive signal rather than assuming asynchronous SDK delivery.
+  await telemetryPage.waitForFunction(() =>
+    performance
+      .getEntriesByType("resource")
+      .some((entry) => entry.name.includes("us.i.posthog.com"))
+  );
+  const outgoing = telemetryPayloads.join("\n");
+  assert(outgoing.includes("notes_get_changes"));
+  assert(outgoing.includes("TIMEOUT"));
+  for (const secret of [
+    "PRIVATE_TELEMETRY_CANARY",
+    "offline draft",
+    "$current_url",
+    "$referrer",
+  ])
+    assert(!outgoing.includes(secret), `Telemetry leaked ${secret}`);
+  assert(outgoing.includes("$exception"));
+  const telemetryEvents = telemetryPayloads.map((body) => JSON.parse(body));
+  const identified = telemetryEvents.find(
+    (entry) => entry.event === "$identify"
+  );
+  assert.equal(identified.properties.distinct_id, OWNER);
+  assert.deepEqual(identified.properties.$set, {
+    email: "test@example.invalid",
+  });
+  const timeoutEvent = telemetryEvents.find(
+    (entry) =>
+      entry.event === "notes.request.failed" &&
+      entry.properties.operation === "notes_get_changes" &&
+      entry.properties.code === "TIMEOUT"
+  );
+  assert.equal(timeoutEvent.properties.distinct_id, OWNER);
+  for (const entry of telemetryEvents.filter(
+    (entry) => entry.event !== "$identify"
+  )) {
+    assert(!JSON.stringify(entry).includes("test@example.invalid"));
+    assert(!("$set" in entry.properties));
+  }
+  const localDiagnostics = await telemetryPage.evaluate(() =>
+    localStorage.getItem("hm-notes-diagnostics")
+  );
+  assert(!localDiagnostics.includes("test@example.invalid"));
+  assert(!localDiagnostics.includes(OWNER));
+  assert.equal(await telemetryPage.locator("#open-diagnostics").count(), 0);
+  const beforeSignOut = telemetryPayloads.length;
+  await telemetryPage.locator("#sign-out").click();
+  await telemetryPage.locator("#confirm-sign-out").click();
+  await telemetryPage.locator("#auth-screen").waitFor({ state: "visible" });
+  await telemetryPage.waitForFunction(() => window.posthog?.captureException);
+  await telemetryPage.waitForFunction(() =>
+    performance
+      .getEntriesByType("resource")
+      .some((entry) => entry.name.includes("us.i.posthog.com"))
+  );
+  const afterSignOut = telemetryPayloads
+    .slice(beforeSignOut)
+    .map((body) => JSON.parse(body));
+  const loggedOut = afterSignOut.filter(
+    (entry) => entry.properties.operation === "auth.session"
+  );
+  assert(loggedOut.length > 0);
+  assert(loggedOut.every((entry) => entry.properties.distinct_id !== OWNER));
+  await telemetryContext.close();
   for (const [width, height] of [
     [1366, 650],
     [1280, 600],

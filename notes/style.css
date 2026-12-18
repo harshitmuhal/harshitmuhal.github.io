@@ -546,13 +546,15 @@ p {
 }
 .account-actions {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
 }
 .account-actions button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 5px;
+  font-size: 12px;
 }
 .account-actions .icon {
   width: 13px;
@@ -1312,6 +1314,40 @@ dialog h2 {
   color: var(--error);
   font-size: 12px;
   margin: 10px 0;
+}
+.switcher-dialog {
+  width: min(480px, calc(100% - 32px));
+  padding: 18px;
+}
+.switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+  margin-top: 10px;
+}
+.switcher-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text);
+}
+.switcher-item[aria-selected="true"],
+.switcher-item:hover {
+  background: var(--selected);
+}
+.switcher-item small {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
 }
 .dialog-error:empty {
   display: none;

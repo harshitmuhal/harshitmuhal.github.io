@@ -1,4 +1,5 @@
-import { getAdminAuth, signInURL } from "./auth.js?v=20261215-1";
+import { getAdminAuth, signInURL } from "./auth.js?v=20261218-2";
+import { friendlyError } from "../notes/errors.js?v=20261218-2";
 
 async function init() {
   const status = document.getElementById("admin-auth-status");
@@ -42,7 +43,7 @@ async function init() {
   } catch (error) {
     hide();
     if (status)
-      status.textContent = `Could not verify sign-in: ${error.message}`;
+      status.textContent = `Could not verify sign-in: ${friendlyError(error)}`;
   }
 }
 if (document.readyState === "loading")

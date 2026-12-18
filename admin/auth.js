@@ -1,3 +1,10 @@
+import {
+  traceRequest,
+  tracedFetch,
+} from "../notes/request-diagnostics.js?v=20261218-2";
+import { installDiagnostics } from "../notes/diagnostics.js?v=20261218-2";
+import { setTelemetryUser } from "../notes/posthog.js?v=20261218-2";
+
 export const DEFAULT_PAGE = "/admin/notes/";
 
 export function safeDestination(value, origin = globalThis.location?.origin) {
@@ -58,7 +65,9 @@ export class AdminAuth {
   // Session presence is only a routing hint on the public login page. The
   // destination still verifies identity with Auth before revealing its UI.
   async hasSession() {
-    const { data, error } = await this.client.auth.getSession();
+    const { data, error } = await traceRequest("auth.session", () =>
+      this.client.auth.getSession()
+    );
     if (error) throw error;
     return Boolean(data.session);
   }
@@ -71,12 +80,16 @@ export class AdminAuth {
   }
 
   async session() {
-    const { data, error } = await this.client.auth.getSession();
+    const { data, error } = await traceRequest("auth.session", () =>
+      this.client.auth.getSession()
+    );
     if (error) throw error;
     if (!data.session) return null;
     // Validate with Auth before revealing a protected page, rather than trusting
     // a user object restored from editable browser storage.
-    const result = await this.client.auth.getUser();
+    const result = await traceRequest("auth.user", () =>
+      this.client.auth.getUser()
+    );
     if (result.error) throw result.error;
     if (!result.data.user || result.data.user.id !== data.session.user.id)
       throw new Error(
@@ -94,13 +107,17 @@ export class AdminAuth {
         if (current !== version) return;
         if (!session) {
           this.verified = null;
+          setTelemetryUser(null);
           listener(null, null);
           return;
         }
+        if (this.verified && session.user.id !== this.verified.user.id)
+          setTelemetryUser(null);
         try {
           const verified = await this.session();
           if (current !== version) return;
           this.verified = verified;
+          setTelemetryUser(verified?.user || null);
           listener(verified, null);
         } catch (error) {
           if (current !== version) return;
@@ -114,7 +131,10 @@ export class AdminAuth {
             transient && this.verified?.user.id === session.user.id
               ? this.verified
               : null;
-          if (!retained) this.verified = null;
+          if (!retained) {
+            this.verified = null;
+            setTelemetryUser(null);
+          }
           listener(retained, error);
         }
       }, 0);
@@ -128,10 +148,13 @@ export class AdminAuth {
       const session = await this.session();
       if (session) {
         this.verified = session;
+        setTelemetryUser(session.user);
         return session;
       }
+      setTelemetryUser(null);
       location.replace(signInURL(destination));
     } catch (error) {
+      setTelemetryUser(null);
       console.error("Admin session verification failed.", error.message);
       location.replace(signInURL(destination, "verify"));
     }
@@ -139,20 +162,24 @@ export class AdminAuth {
   }
 
   signInWithGoogle(destination) {
-    return this.client.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: this.callbackURL(destination),
-        queryParams: { prompt: "select_account" },
-      },
-    });
+    return traceRequest("auth.google", () =>
+      this.client.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: this.callbackURL(destination),
+          queryParams: { prompt: "select_account" },
+        },
+      })
+    );
   }
 
   signInWithEmail(email, destination) {
-    return this.client.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: this.callbackURL(destination) },
-    });
+    return traceRequest("auth.email", () =>
+      this.client.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: this.callbackURL(destination) },
+      })
+    );
   }
 
   callbackURL(destination) {
@@ -165,6 +192,7 @@ export class AdminAuth {
 let singleton;
 export function getAdminAuth() {
   if (singleton) return singleton;
+  installDiagnostics();
   const config = window.NOTES_CONFIG;
   if (!config?.supabaseUrl || !config.supabaseKey)
     throw new Error(
@@ -179,11 +207,11 @@ export function getAdminAuth() {
   connection.href = new URL(config.supabaseUrl).origin;
   document.head.append(connection);
   const timedFetch = (input, options = {}) =>
-    fetch(input, {
+    tracedFetch(input, {
       ...options,
       signal: options.signal
-        ? AbortSignal.any([options.signal, AbortSignal.timeout(20000)])
-        : AbortSignal.timeout(20000),
+        ? AbortSignal.any([options.signal, AbortSignal.timeout(30000)])
+        : AbortSignal.timeout(30000),
     });
   singleton = new AdminAuth(
     window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
