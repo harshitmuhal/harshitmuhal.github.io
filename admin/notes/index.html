@@ -12,27 +12,35 @@
     <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
     <script src="/notes/theme.js"></script>
     <link rel="stylesheet" href="/notes/vendor/quill-2.0.3/quill.core.css" />
-    <link rel="stylesheet" href="/notes/style.css?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/device-repo.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/errors.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/diagnostics.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/diagnostic-event.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/posthog.js?v=20261219-2" />
+    <link rel="stylesheet" href="/notes/style.css" />
+    <link rel="modulepreload" href="/notes/src/data/sql-repo.js" />
+    <link rel="modulepreload" href="/notes/src/data/device-repo.js" />
+    <link rel="modulepreload" href="/notes/src/application/notes-manager.js" />
     <link
       rel="modulepreload"
-      href="/notes/request-diagnostics.js?v=20261219-2"
+      href="/notes/src/application/sync-coordinator.js"
     />
-    <link rel="modulepreload" href="/admin/auth.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/content.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/organization.js?v=20261219-2" />
-    <link rel="modulepreload" href="/notes/reorder.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/src/domain/errors.js" />
+    <link rel="modulepreload" href="/notes/src/observability/diagnostics.js" />
+    <link
+      rel="modulepreload"
+      href="/notes/src/observability/diagnostic-event.js"
+    />
+    <link rel="modulepreload" href="/notes/src/observability/posthog.js" />
+    <link
+      rel="modulepreload"
+      href="/notes/src/observability/request-diagnostics.js"
+    />
+    <link rel="modulepreload" href="/admin/js/auth.js" />
+    <link rel="modulepreload" href="/notes/src/domain/content.js" />
+    <link rel="modulepreload" href="/notes/src/domain/organization.js" />
+    <link rel="modulepreload" href="/notes/src/ui/editor-toolbar.js" />
+    <link rel="modulepreload" href="/notes/src/ui/reorder.js" />
+    <link rel="modulepreload" href="/notes/src/ui/sidebar.js" />
     <script src="/notes/config.js" defer></script>
     <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
     <script src="/notes/vendor/quill-2.0.3/quill.js" defer></script>
-    <script type="module" src="/notes/app.js?v=20261219-2"></script>
+    <script type="module" src="/notes/src/app.js"></script>
   </head>
   <body>
     <svg

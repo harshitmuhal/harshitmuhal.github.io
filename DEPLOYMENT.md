@@ -1,6 +1,6 @@
 # Deployment Guide for GitHub Pages
 
-This guide covers the portfolio and the `/notes/` workspace on GitHub Pages. Both are static pages; Supabase handles notes authentication and private data storage separately. See [notes/SETUP.md](notes/SETUP.md) for the backend setup.
+This guide covers the portfolio and the `/notes/` workspace on GitHub Pages. Both are static pages; Supabase handles notes authentication and private data storage separately. See [notes/docs/SETUP.md](notes/docs/SETUP.md) for the backend setup.
 
 ## Prerequisites
 
@@ -33,7 +33,7 @@ cd yourusername.github.io
 1. Copy all files from your portfolio folder to the cloned repository folder
 2. Make sure `index.html` is in the root directory
 3. Keep `.nojekyll` and the complete `notes/` directory, including `index.html`, `app.js`, `content.js`, `vault.js`, `theme.js`, `style.css`, and `config.js`
-4. Run `notes/supabase.sql` once in Supabase's SQL editor and configure authentication before expecting the notes page to work
+4. Run `notes/db/supabase.sql` once in Supabase's SQL editor and configure authentication before expecting the notes page to work
 
 ### 4. Commit and Push
 
@@ -123,8 +123,8 @@ The gallery is hosted by Google, not copied into the repository or service-worke
 2. **404 Error**: Make sure `index.html` is in the root directory
 3. **Images not showing**: Check image paths are correct and images are committed
 4. **CSS/JS not loading**: Verify file paths in `index.html`
-5. **Notes configuration or sign-in errors**: Follow [notes/SETUP.md](notes/SETUP.md) and [GITHUB_PAGES_DEBUG.md](GITHUB_PAGES_DEBUG.md); deploying HTML alone does not configure Supabase
-6. **Old notes UI or mobile focus zoom after an update**: Reload the page or clear stale site assets; ensure the latest `notes/style.css` and `notes/app.js` were deployed
+5. **Notes configuration or sign-in errors**: Follow [notes/docs/SETUP.md](notes/docs/SETUP.md) and [GITHUB_PAGES_DEBUG.md](GITHUB_PAGES_DEBUG.md); deploying HTML alone does not configure Supabase
+6. **Old notes UI or mobile focus zoom after an update**: Reload the page or clear stale site assets; ensure the latest `notes/style.css` and `notes/src/app.js` were deployed
 
 ### Check Deployment Status:
 

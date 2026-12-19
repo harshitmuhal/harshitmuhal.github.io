@@ -27,7 +27,7 @@ The public [Art gallery](https://harshitmuhal.github.io/art/) at `/art/` display
 
 Visit the live website: [https://harshitmuhal.github.io](https://harshitmuhal.github.io)
 
-Notes page: [https://harshitmuhal.github.io/admin/notes/](https://harshitmuhal.github.io/admin/notes/). Shared sign-in is at `/admin/`; old `/notes/` links redirect there. Sign-in and syncing require the Supabase URL configuration described in [notes/SETUP.md](notes/SETUP.md).
+Notes page: [https://harshitmuhal.github.io/admin/notes/](https://harshitmuhal.github.io/admin/notes/). Shared sign-in is at `/admin/`; old `/notes/` links redirect there. Sign-in and syncing require the Supabase URL configuration described in [notes/docs/SETUP.md](notes/docs/SETUP.md).
 
 ## 📱 Sections
 
@@ -65,7 +65,7 @@ Notes page: [https://harshitmuhal.github.io/admin/notes/](https://harshitmuhal.g
    - From the repository root, run `python -m http.server 8000 --bind 127.0.0.1`
    - Open `http://localhost:8000/` for the portfolio or `http://localhost:8000/admin/notes/` for notes
    - Use an HTTP server, not a `file://` URL, for the notes page's JavaScript modules
-   - Follow [notes/SETUP.md](notes/SETUP.md) to create the Supabase table and configure email/Google sign-in and local redirect URLs
+   - Follow [notes/docs/SETUP.md](notes/docs/SETUP.md) to create the Supabase table and configure email/Google sign-in and local redirect URLs
 
 3. **Deploy to GitHub Pages**
    - Push to your GitHub repository
@@ -101,9 +101,17 @@ Drag folder/note rows to reorder on desktop, or hold the row itself to drag on t
 
 On mobile, the explorer is a drawer that closes when you select a note. Use the icon rail to reopen it or search. Editable fields use at least 16px text to avoid the small-text focus-zoom trigger, while pinch-to-zoom remains enabled. Sidebar open/closed state is preserved across layout changes.
 
-The per-note storage implementation separates `SQLRepo`, `DeviceRepo`, `NotesManager` and `SyncCoordinator`. It needs the current `notes/supabase-v2.sql` migration **before deployment**; the live database is not changed by editing this repository. Opened note bodies load on demand, while incremental sync transfers metadata and changed notes rather than the whole vault. Explorer rows are paged in batches of 100.
+The per-note storage implementation separates `SQLRepo`, `DeviceRepo`, `NotesManager` and `SyncCoordinator`. It needs the current `notes/db/supabase-v2.sql` migration **before deployment**; the live database is not changed by editing this repository. Opened note bodies load on demand, while incremental sync transfers metadata and changed notes rather than the whole vault. Explorer rows are paged in batches of 100.
 
-**Remember notes on this device** is on by default and stores opened content and pending edits in account-scoped IndexedDB; switch it off on shared devices for memory-only operation. Local saves precede debounced cloud writes, with 30-second foreground checks; hidden tabs avoid idle cloud polling and catch up when visible. Explicit sign-out clears saved device data. Conflicting note drafts can be recovered as new copies without overwriting remote notes. Sync status distinguishes saved-on-device from synced-to-cloud; a bottom status bar shows the note's character count and edit time. Browser storage can be evicted and is not an encrypted backup. See [the Notes technical design](notes/DESIGN.md) for diagrams, schema, APIs, guarantees, limits and failure flows, and [setup/rollout instructions](notes/SETUP.md).
+Product launch scope and acceptance criteria are documented in [`notes/docs/MVP.md`](notes/docs/MVP.md), including cloud MCP and voice-capture requirements.
+
+**Remember notes on this device** is on by default and stores opened content and pending edits in account-scoped IndexedDB; switch it off on shared devices for memory-only operation. Local saves precede debounced cloud writes, with 30-second foreground checks; hidden tabs avoid idle cloud polling and catch up when visible. Explicit sign-out clears saved device data. Conflicting note drafts can be recovered as new copies without overwriting remote notes. Sync status distinguishes saved-on-device from synced-to-cloud; a bottom status bar shows the note's character count and edit time. Browser storage can be evicted and is not an encrypted backup. See [the Notes technical design](notes/docs/DESIGN.md) for diagrams, schema, APIs, guarantees, limits and failure flows, and [setup/rollout instructions](notes/docs/SETUP.md).
+
+Notes uses a production-oriented static layout: runtime modules are under
+`notes/src/`, tests under `notes/tests/`, database scripts under `notes/db/`,
+and product/operations documentation under `notes/docs/`. Browser entry
+points, configuration, CSS, and pinned vendor distributions remain at stable
+public paths.
 
 ### Notes checks
 

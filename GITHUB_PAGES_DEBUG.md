@@ -66,7 +66,7 @@ Use this guide to diagnose portfolio asset loading and the `/notes/` workspace. 
 
 ## Notes Troubleshooting
 
-The route is `https://harshitmuhal.github.io/notes/`, with local testing at `http://localhost:8000/notes/`. Start an HTTP server from the repository root; do not open `notes/index.html` as a `file://` URL. Setup instructions are in [notes/SETUP.md](notes/SETUP.md).
+The route is `https://harshitmuhal.github.io/notes/`, with local testing at `http://localhost:8000/notes/`. Start an HTTP server from the repository root; do not open `notes/index.html` as a `file://` URL. Setup instructions are in [notes/docs/SETUP.md](notes/docs/SETUP.md).
 
 ### Notes Page Is Missing or the Editor Does Not Load
 

@@ -2,7 +2,7 @@
 
 This folder contains `midnight-castle.svg`, an original panoramic illustration used by the portfolio's cinematic hero, and this guide. The SVG is decorative (`alt=""`), has explicit dimensions, and is included in the portfolio service-worker cache. Its sky, mountains, towers, windows, bridge, and lake are original vector artwork, not downloaded franchise imagery. Other portfolio motifs use inline SVG and CSS.
 
-The `/notes/` page uses inline SVG icons, a text Google sign-in mark, and the Quill editor; it does not require images in this folder. Notes UI assets live under `notes/`; see [the notes setup guide](../../notes/SETUP.md).
+The `/notes/` page uses inline SVG icons, a text Google sign-in mark, and the Quill editor; it does not require images in this folder. Notes UI assets live under `notes/`; see [the notes setup guide](../../notes/docs/SETUP.md).
 
 `favicon.svg` is the main portfolio's original dark-and-gold HM browser-tab monogram with a small lightning accent. It uses vector paths rather than a font or a franchise logo.
 

@@ -2,9 +2,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test *.test.mjs",
-    "test:browser": "node browser-check.mjs",
-    "format:check": "prettier --check *.js *.mjs index.html style.css ../admin/*.js ../admin/*.html ../admin/notes/*.html"
+    "test": "node --test tests",
+    "test:browser": "node tests/integration/browser-check.mjs",
+    "format:check": "prettier --check \"src/**/*.js\" \"tests/**/*.mjs\" config.js theme.js index.html style.css \"../admin/js/*.js\" \"../admin/*.html\" \"../admin/notes/*.html\""
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.14",

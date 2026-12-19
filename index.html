@@ -88,7 +88,7 @@
                 console.warn('CSS not loaded properly, attempting reload...');
                 const link = document.createElement('link');
                 link.rel = 'stylesheet';
-                link.href = './assets/css/style.css?v=' + Date.now();
+                link.href = './assets/css/style.css';
                 document.head.appendChild(link);
             }
             document.body.removeChild(testElement);
