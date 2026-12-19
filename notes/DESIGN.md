@@ -238,7 +238,7 @@ Conflicts do not overwrite remote content automatically. The UI offers recovery 
 
 - Autosave attempts after 600ms without a new edit; local persistence occurs earlier.
 - Visible tab: check every 30 seconds; avoid idle editor refresh while the user is editing.
-- Hidden tab: best-effort every 10 minutes, with dialogs, palettes and drag interactions protected by the UI guard.
+- Hidden tabs do not perform clean metadata polling. A hidden tab only attempts cloud work when durable local operations are pending. Returning to a visible tab performs the catch-up check. This avoids starting token refreshes and reads in a browser-suspended background page.
 - Reconnect: retry pending work / catch up. Hiding a tab flushes dirty work; returning checks for updates when safe.
 - Initial metadata transfer: one 200-record page makes the app usable, then background catch-up. Later cycles process at most 50 pages/200 operations before yielding; further work remains durably queued. Bodies are fetched only on open. Explorer DOM starts at 100 rows, with **Show more notes** adding 100 at a time.
 - Recoverable failures: exponential retry from roughly 2 seconds to 60 seconds plus up to 25% jitter. Schema/session/permission failures pause scheduled retry rather than looping forever. Existing UI retry remains explicit.
@@ -262,6 +262,8 @@ Identity and SDK state reset on sign-out, definitive session rejection and accou
 Autocapture, replay, pageview/pageleave, console capture, heatmaps, surveys and feature flags remain disabled. Person processing is allowed only for identified users, and only the verified `email` property is permitted through the profile-event boundary. The provider/CDN still receives the network connection; masking event IP properties is not anonymity from the network operator.
 
 Only the error banner marked as transient is cleared by background recovery. Conflict and other actionable validation errors are not intentionally cleared by an unrelated successful polling cycle. A friendly timeout message does not claim that a memory-only or failed device draft has already been durably saved.
+
+An HTTP 401 takes precedence over PostgreSQL's accompanying `42501`: the request reached PostgREST without a usable authenticated JWT, so it is classified as `AUTH`, not as a missing SQL grant. Sync pauses instead of retrying against the `anon` role. A later verified `TOKEN_REFRESHED` event restarts the coordinator and performs an immediate catch-up. A `42501` returned as HTTP 403 while authenticated remains a schema/grant error. This distinction prevents a transient refresh failure from being misdiagnosed as database permissions.
 
 ## Consistency and retention invariants
 

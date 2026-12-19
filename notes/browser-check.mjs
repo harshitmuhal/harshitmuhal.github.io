@@ -28,6 +28,7 @@ let authenticated = true;
 let verificationOffline = false;
 let lastSignOutScope = null;
 let timeoutChanges = false;
+let authFailure = false;
 const mock = `window.supabase={createClient:()=>({auth:{onAuthStateChange(callback){window.__authEvent=callback;return {data:{subscription:{unsubscribe(){}}}}},async getSession(){return fetch('/test/auth').then(r=>r.json())},async getUser(){return fetch('/test/user').then(r=>r.json())},async signOut(opts){return fetch('/test/signout?scope='+encodeURIComponent(opts?.scope||'local')).then(r=>r.json())}},async rpc(name,args={}){return fetch('/test/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json())},from(){let id;const q={select(){return q},eq(k,v){id=v;return q},is(){return q},async maybeSingle(){return fetch('/test/note?id='+encodeURIComponent(id)).then(r=>r.json())}};return q}})};`;
 const server = createServer(async (req, res) => {
   try {
@@ -84,6 +85,19 @@ const server = createServer(async (req, res) => {
           let input = "";
           for await (const chunk of req) input += chunk;
           const { name, args } = JSON.parse(input);
+          if (authFailure && name === "notes_get_changes") {
+            res.end(
+              JSON.stringify({
+                data: null,
+                status: 401,
+                error: {
+                  code: "42501",
+                  message: "permission denied for function notes_get_changes",
+                },
+              })
+            );
+            return;
+          }
           if (timeoutChanges && name === "notes_get_changes") {
             res.end(
               JSON.stringify({
@@ -163,6 +177,7 @@ try {
   await page.locator("#sign-out").click();
   await page.locator("#sign-out-dialog").waitFor({ state: "visible" });
   await page.locator("#confirm-sign-out").click();
+  await page.waitForURL((url) => url.pathname === "/admin/");
   await page.locator("#auth-screen").waitFor({ state: "visible" });
   assert.equal(lastSignOutScope, "local");
   const counts = await page.evaluate(async () => {
@@ -323,6 +338,7 @@ try {
   await page.locator("#sign-out-dialog").waitFor({ state: "visible" });
   await page.locator("#sign-out-all-devices").check();
   await page.locator("#confirm-sign-out").click();
+  await page.waitForURL((url) => url.pathname === "/admin/");
   await page.locator("#auth-screen").waitFor({ state: "visible" });
   assert.equal(lastSignOutScope, "global");
   authenticated = true;
@@ -409,6 +425,13 @@ try {
       "TimeoutError:"
     )
   );
+  await telemetryPage.locator("#dismiss-workspace-error").click();
+  assert.equal(
+    await telemetryPage.locator("#workspace-error").isVisible(),
+    false
+  );
+  await telemetryPage.locator("#retry").click();
+  await telemetryPage.locator("#workspace-error:visible").waitFor();
   await telemetryPage.waitForFunction(() => window.posthog?.captureException);
   await telemetryPage.waitForFunction(async () => {
     const { getDiagnostics } = await import("/notes/diagnostics.js");
@@ -421,6 +444,35 @@ try {
   });
   timeoutChanges = false;
   await telemetryPage.locator("#retry").click();
+  await telemetryPage.waitForFunction(
+    () => document.querySelector("#sync-status").dataset.state === "saved"
+  );
+  assert.equal(
+    await telemetryPage.locator("#workspace-error").isVisible(),
+    false
+  );
+  authFailure = true;
+  await telemetryPage.evaluate(() => window.dispatchEvent(new Event("online")));
+  await telemetryPage.waitForFunction(() =>
+    document
+      .querySelector("#workspace-error")
+      .textContent.includes("session could not be refreshed")
+  );
+  await telemetryPage.waitForFunction(async () => {
+    const { getDiagnostics } = await import("/notes/diagnostics.js");
+    return getDiagnostics().some(
+      (entry) =>
+        entry.event === "request.failed" &&
+        entry.operation === "notes_get_changes" &&
+        entry.code === "AUTH" &&
+        entry.status === 401
+    );
+  });
+  authFailure = false;
+  await telemetryPage.evaluate(
+    (id) => window.__authEvent("TOKEN_REFRESHED", { user: { id } }),
+    OWNER
+  );
   await telemetryPage.waitForFunction(
     () => document.querySelector("#sync-status").dataset.state === "saved"
   );

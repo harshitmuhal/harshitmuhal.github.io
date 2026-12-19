@@ -12,27 +12,27 @@
     <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
     <script src="/notes/theme.js"></script>
     <link rel="stylesheet" href="/notes/vendor/quill-2.0.3/quill.core.css" />
-    <link rel="stylesheet" href="/notes/style.css?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/device-repo.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/errors.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/diagnostics.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/diagnostic-event.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/posthog.js?v=20261218-2" />
+    <link rel="stylesheet" href="/notes/style.css?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/sql-repo.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/device-repo.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/notes-manager.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/sync-coordinator.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/errors.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/diagnostics.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/diagnostic-event.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/posthog.js?v=20261219-2" />
     <link
       rel="modulepreload"
-      href="/notes/request-diagnostics.js?v=20261218-2"
+      href="/notes/request-diagnostics.js?v=20261219-2"
     />
-    <link rel="modulepreload" href="/admin/auth.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/content.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/organization.js?v=20261218-2" />
-    <link rel="modulepreload" href="/notes/reorder.js?v=20261218-2" />
+    <link rel="modulepreload" href="/admin/auth.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/content.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/organization.js?v=20261219-2" />
+    <link rel="modulepreload" href="/notes/reorder.js?v=20261219-2" />
     <script src="/notes/config.js" defer></script>
     <script src="/notes/vendor/supabase-js-2.120.0/supabase.js" defer></script>
     <script src="/notes/vendor/quill-2.0.3/quill.js" defer></script>
-    <script type="module" src="/notes/app.js?v=20261218-2"></script>
+    <script type="module" src="/notes/app.js?v=20261219-2"></script>
   </head>
   <body>
     <svg
@@ -320,12 +320,18 @@
           ><span id="breadcrumb">All notes</span><span class="slash">/</span
           ><span id="path-note">No note open</span>
         </div>
-        <div
-          id="workspace-error"
-          class="error-banner"
-          role="alert"
-          hidden
-        ></div>
+        <div id="workspace-error" class="error-banner" role="alert" hidden>
+          <span id="workspace-error-message"></span>
+          <button
+            id="dismiss-workspace-error"
+            type="button"
+            class="error-dismiss"
+            aria-label="Dismiss error message"
+            title="Dismiss"
+          >
+            &times;
+          </button>
+        </div>
         <div class="content-grid">
           <section class="editor-panel" aria-label="Note editor">
             <div id="empty-editor" class="empty">

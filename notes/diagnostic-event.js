@@ -1,4 +1,4 @@
-export const RELEASE = "20261218-2";
+export const RELEASE = "20261219-2";
 const EVENTS = new Set([
   "request.started",
   "request.finished",
@@ -42,6 +42,7 @@ const CODES = new Set([
   "SCHEMA",
   "SESSION",
   "STORAGE",
+  "AUTH",
   "CONTENT",
   "PROTOCOL",
   "NOT_FOUND",
@@ -136,6 +137,8 @@ export function sanitizeDiagnostic(event, metadata = {}) {
 
 export function diagnosticCode(error) {
   const source = error?.cause || error;
+  const status = error?.status || source?.status;
+  if (status === 401) return "AUTH";
   const name = source?.name || "";
   const message = String(source?.message || "");
   if (source?.code && CODES.has(source.code) && source.code !== "NETWORK")

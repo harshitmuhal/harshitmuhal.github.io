@@ -118,6 +118,7 @@ test("handled request timeouts have endpoint, duration, request correlation and 
   const timeout = Object.assign(new Error("signal timed out: private title"), {
     name: "TimeoutError",
   });
+
   await assert.rejects(
     traceRequest("note.load", () => {
       throw timeout;
@@ -140,6 +141,25 @@ test("handled request timeouts have endpoint, duration, request correlation and 
     }))
   );
   assert.equal(getDiagnostics().at(-1).code, "PT409");
+});
+
+test("request diagnostics preserve HTTP status so 401 is classified as Auth", async () => {
+  clearDiagnostics();
+  await assert.rejects(
+    traceRequest("notes_get_changes", async () => ({
+      data: null,
+      status: 401,
+      error: {
+        code: "42501",
+        message: "permission denied for function notes_get_changes",
+      },
+    }))
+  );
+  const failed = getDiagnostics().findLast(
+    (entry) => entry.event === "request.failed"
+  );
+  assert.equal(failed.status, 401);
+  assert.equal(failed.code, "AUTH");
 });
 
 test("transport diagnostics retain status but exclude complete URLs, headers and bodies", async () => {

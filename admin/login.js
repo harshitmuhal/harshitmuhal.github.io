@@ -2,8 +2,8 @@ import {
   getAdminAuth,
   rememberNotes,
   safeDestination,
-} from "./auth.js?v=20261218-2";
-import { friendlyError } from "../notes/errors.js?v=20261218-2";
+} from "./auth.js?v=20261219-2";
+import { friendlyError } from "../notes/errors.js?v=20261219-2";
 
 const $ = (id) => document.getElementById(id);
 const destination = safeDestination(

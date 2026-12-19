@@ -23,7 +23,7 @@ export function isTransientNetworkError(error) {
   const message = String(error?.message || "");
   return (
     isTimeoutError(error) ||
-    code === "NETWORK" ||
+    ["NETWORK", "AUTH"].includes(code) ||
     name === "TypeError" ||
     name === "AuthRetryableFetchError" ||
     /failed to fetch|networkerror|load failed|offline/i.test(message)
@@ -31,6 +31,8 @@ export function isTransientNetworkError(error) {
 }
 
 export function friendlyError(error) {
+  if (error?.code === "AUTH")
+    return "Your sign-in session could not be refreshed. Pending edits remain on this device. Sync will resume after authentication recovers; reload and sign in again if this persists.";
   if (isTimeoutError(error))
     return "The cloud request timed out. Pending edits have not been discarded. Check your connection and retry; background sync will also retry.";
   if (
@@ -44,6 +46,12 @@ export function friendlyError(error) {
 }
 
 export function databaseError(error) {
+  if (error.status === 401 || ["PGRST301", "PGRST302"].includes(error.code))
+    return new NotesError(
+      "Your sign-in session could not be refreshed. Pending edits remain on this device.",
+      "AUTH",
+      error
+    );
   // P0001 is already understood by pre-hotfix clients as an actionable conflict.
   if (error.code === "PT409")
     return new NotesError(
@@ -54,6 +62,15 @@ export function databaseError(error) {
   if (["PGRST202", "42P01", "42883"].includes(error.code))
     return new NotesError(
       "Notes database upgrade is required. Run notes/supabase-v2.sql before using this version.",
+      "SCHEMA",
+      error
+    );
+  if (
+    error.code === "42501" &&
+    /permission denied for function notes_/i.test(String(error.message || ""))
+  )
+    return new NotesError(
+      "Notes database permissions are unavailable for the authenticated role. Verify the Notes SQL grants before retrying.",
       "SCHEMA",
       error
     );

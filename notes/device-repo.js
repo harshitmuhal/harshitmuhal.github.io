@@ -1,4 +1,4 @@
-import { NotesError } from "./errors.js?v=20261218-2";
+import { NotesError } from "./errors.js?v=20261219-2";
 
 const request = (value) =>
   new Promise((resolve, reject) => {

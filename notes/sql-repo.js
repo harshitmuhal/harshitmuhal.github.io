@@ -1,6 +1,6 @@
-import { databaseError, NotesError } from "./errors.js?v=20261218-2";
-import { validateContent } from "./content.js?v=20261218-2";
-import { traceRequest } from "./request-diagnostics.js?v=20261218-2";
+import { databaseError, NotesError } from "./errors.js?v=20261219-2";
+import { validateContent } from "./content.js?v=20261219-2";
+import { traceRequest } from "./request-diagnostics.js?v=20261219-2";
 
 /** The only runtime module allowed to call Supabase database APIs. */
 export class SQLRepo {

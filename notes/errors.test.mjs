@@ -14,6 +14,7 @@ test("TimeoutError is normalized into a calm retryable network message", () => {
   const timeout = Object.assign(new Error("signal timed out"), {
     name: "TimeoutError",
   });
+
   assert.equal(isTimeoutError(timeout), true);
   const error = databaseError(timeout);
   assert.equal(error.code, "NETWORK");
@@ -27,4 +28,22 @@ test("TimeoutError is normalized into a calm retryable network message", () => {
     ),
     /timed out/i
   );
+});
+
+test("HTTP 401 is an authentication interruption while authenticated 42501 remains a grant error", () => {
+  const anonymous = databaseError({
+    code: "42501",
+    status: 401,
+    message: "permission denied for function notes_get_changes",
+  });
+  assert.equal(anonymous.code, "AUTH");
+  assert.match(friendlyError(anonymous), /session could not be refreshed/i);
+
+  const grant = databaseError({
+    code: "42501",
+    status: 403,
+    message: "permission denied for function notes_get_changes",
+  });
+  assert.equal(grant.code, "SCHEMA");
+  assert.match(grant.message, /SQL grants/i);
 });

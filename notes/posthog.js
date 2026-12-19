@@ -1,4 +1,4 @@
-import { sanitizeDiagnostic } from "./diagnostic-event.js?v=20261218-2";
+import { sanitizeDiagnostic } from "./diagnostic-event.js?v=20261219-2";
 
 const TOKEN = "phc_otfekEcdM3vQD76Q7sy9WTsLjW8sVzYgT5uv5CcYtHpg";
 const HOST = "https://us.i.posthog.com";

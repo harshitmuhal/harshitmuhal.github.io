@@ -1019,12 +1019,40 @@ p {
   flex-shrink: 0;
   margin: 0 20px 12px;
   padding: 10px 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   background: var(--error-bg);
   border: 1px solid var(--error-border);
   border-radius: 5px;
   color: var(--error);
   line-height: 1.6;
   font-size: 12px;
+}
+.error-banner > span {
+  min-width: 0;
+  flex: 1;
+}
+.error-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  margin: -5px -5px -5px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--error);
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+}
+.error-dismiss:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 .empty {
   text-align: center;

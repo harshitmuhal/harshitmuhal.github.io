@@ -1,31 +1,31 @@
-import { SQLRepo } from "./sql-repo.js?v=20261218-2";
-import { DeviceRepo } from "./device-repo.js?v=20261218-2";
-import { NotesManager } from "./notes-manager.js?v=20261218-2";
-import { SyncCoordinator } from "./sync-coordinator.js?v=20261218-2";
+import { SQLRepo } from "./sql-repo.js?v=20261219-2";
+import { DeviceRepo } from "./device-repo.js?v=20261219-2";
+import { NotesManager } from "./notes-manager.js?v=20261219-2";
+import { SyncCoordinator } from "./sync-coordinator.js?v=20261219-2";
 import {
   getAdminAuth,
   rememberNotes,
   signInURL,
-} from "../admin/auth.js?v=20261218-2";
+} from "../admin/auth.js?v=20261219-2";
 import {
   orderedNotes,
   moveInOrder,
   insertInOrder,
-} from "./organization.js?v=20261218-2";
-import { enableReordering } from "./reorder.js?v=20261218-2";
+} from "./organization.js?v=20261219-2";
+import { enableReordering } from "./reorder.js?v=20261219-2";
 import {
   contentFromText,
   contentText,
   isSafeLink,
-} from "./content.js?v=20261218-2";
+} from "./content.js?v=20261219-2";
 import {
   friendlyError,
   isTransientNetworkError,
-} from "./errors.js?v=20261218-2";
-import { recordDiagnostic } from "./diagnostics.js?v=20261218-2";
-import { diagnosticError } from "./diagnostic-event.js?v=20261218-2";
-import { traceRequest } from "./request-diagnostics.js?v=20261218-2";
-import { setTelemetryUser } from "./posthog.js?v=20261218-2";
+} from "./errors.js?v=20261219-2";
+import { recordDiagnostic } from "./diagnostics.js?v=20261219-2";
+import { diagnosticError } from "./diagnostic-event.js?v=20261219-2";
+import { traceRequest } from "./request-diagnostics.js?v=20261219-2";
+import { setTelemetryUser } from "./posthog.js?v=20261219-2";
 
 const $ = (id) => document.getElementById(id);
 let client;
@@ -233,15 +233,17 @@ function updateNoteLabel() {
 
 function showError(message, transient = false) {
   transientBanner = transient;
-  $("workspace-error").textContent = message;
+  $("workspace-error-message").textContent = message;
   $("workspace-error").hidden = false;
 }
 
 function clearError() {
   transientBanner = false;
   $("workspace-error").hidden = true;
-  $("workspace-error").textContent = "";
+  $("workspace-error-message").textContent = "";
 }
+
+$("dismiss-workspace-error").addEventListener("click", clearError);
 
 function status(state) {
   const labels = {
@@ -1741,10 +1743,24 @@ async function init() {
     client = auth.client;
     auth.subscribe((session, error) => {
       if (signingOut) return;
-      if (error && session && store && session.user.id === store.userId) {
-        showError(
-          "Could not recheck your session because of a connection problem. The already-verified editor remains open; pending drafts are preserved."
-        );
+      if (session && store && session.user.id === store.userId) {
+        if (error) {
+          recordDiagnostic("sync.status_error", {
+            operation: "auth.user",
+            ...diagnosticError(error),
+          });
+          showError(
+            "Could not recheck your session because of a connection problem. The already-verified editor remains open; pending drafts are preserved.",
+            true
+          );
+        } else {
+          recordDiagnostic("request.recovered", {
+            operation: "auth.refresh",
+          });
+          if (transientBanner) clearError();
+          coordinator?.start();
+          coordinator?.run();
+        }
         return;
       }
       action(async () => {

@@ -1,5 +1,5 @@
-import { recordDiagnostic } from "./diagnostics.js?v=20261218-2";
-import { diagnosticError } from "./diagnostic-event.js?v=20261218-2";
+import { recordDiagnostic } from "./diagnostics.js?v=20261219-2";
+import { diagnosticError } from "./diagnostic-event.js?v=20261219-2";
 
 const failed = new Set();
 export async function traceRequest(
@@ -12,7 +12,12 @@ export async function traceRequest(
   recordDiagnostic("request.started", { operation, requestId, timeoutMs });
   try {
     const result = await work();
-    if (result?.error) throw result.error;
+    if (result?.error) {
+      const error = result.error;
+      if (Number.isInteger(result.status) && !Number.isInteger(error.status))
+        error.status = result.status;
+      throw error;
+    }
     recordDiagnostic("request.finished", {
       operation,
       requestId,

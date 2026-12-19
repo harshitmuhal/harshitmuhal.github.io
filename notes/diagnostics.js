@@ -1,8 +1,8 @@
 import {
   sanitizeDiagnostic,
   diagnosticError,
-} from "./diagnostic-event.js?v=20261218-2";
-import { publishDiagnostic } from "./posthog.js?v=20261218-2";
+} from "./diagnostic-event.js?v=20261219-2";
+import { publishDiagnostic } from "./posthog.js?v=20261219-2";
 
 const STORAGE_KEY = "hm-notes-diagnostics";
 let memoryLog = [];

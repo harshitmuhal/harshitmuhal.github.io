@@ -1,9 +1,9 @@
 import {
   traceRequest,
   tracedFetch,
-} from "../notes/request-diagnostics.js?v=20261218-2";
-import { installDiagnostics } from "../notes/diagnostics.js?v=20261218-2";
-import { setTelemetryUser } from "../notes/posthog.js?v=20261218-2";
+} from "../notes/request-diagnostics.js?v=20261219-2";
+import { installDiagnostics } from "../notes/diagnostics.js?v=20261219-2";
+import { setTelemetryUser } from "../notes/posthog.js?v=20261219-2";
 
 export const DEFAULT_PAGE = "/admin/notes/";
 

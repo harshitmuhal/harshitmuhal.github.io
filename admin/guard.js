@@ -1,5 +1,5 @@
-import { getAdminAuth, signInURL } from "./auth.js?v=20261218-2";
-import { friendlyError } from "../notes/errors.js?v=20261218-2";
+import { getAdminAuth, signInURL } from "./auth.js?v=20261219-2";
+import { friendlyError } from "../notes/errors.js?v=20261219-2";
 
 async function init() {
   const status = document.getElementById("admin-auth-status");
